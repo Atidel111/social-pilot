@@ -1,0 +1,5 @@
+{
+  "jobs": [
+    {"platform": "youtube", "video": "demo.mp4", "title": "شرح تقني قصير", "caption": "تجربة نشر", "options": {"visibility": "private"}}
+  ]
+}

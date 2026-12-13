@@ -1,0 +1,31 @@
+# Social Pilot 0.1: architecture
+
+```text
+Gmail REST (sent, self-addressed commands only)
+  -> bounded attachment reader -> strict CSV/JSON -> pinned Social Publish MCP validation
+  -> SQLite intake + one row per target -> serial worker -> local Chrome extension -> platform
+```
+
+## Why this Gmail base
+
+The selected repo is [googleapis/google-api-python-client](https://github.com/googleapis/google-api-python-client). It is the official Python client for the [Gmail API](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list), not a rehost of Gmail. Python can call the official messages endpoints directly with desktop OAuth, without giving the mailbox to an intermediary service or opening another listener. A small `MailSource` interface separates the input from the queue. A `Publisher` interface separates the browser adapter from the worker. Neither interface needs a language model.
+
+| Candidate | Fit for this release |
+| --- | --- |
+| [shinzo-labs/gmail-mcp](https://github.com/shinzo-labs/gmail-mcp) | Self-hostable, but a separate TypeScript MCP layer adds a runtime and a wider tool surface than needed. |
+| [quinnjr/gmail-mcp](https://github.com/quinnjr/gmail-mcp) | Self-hostable Streamable HTTP MCP with broad Gmail coverage; extra protocol, service and auth boundary for a single mailbox. |
+| [GongRzhe Gmail-MCP-Server](https://github.com/GongRzhe/Gmail-MCP-Server) | Archived; not selected as a dependency. |
+| [mkpoli/gmail-mcp](https://github.com/mkpoli/gmail-mcp) | Cloudflare Workers architecture does not match a local Python worker. |
+| [Google Gmail MCP](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server) | Google's remote MCP endpoint is meant for agent clients; it isn't the local service requested. |
+
+## Trust and failure handling
+
+- OAuth authorizes the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then the message's Gmail system labels and exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate. Intake normally uses [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes). Optional receipts add `gmail.send` and use a fixed self-recipient and a fixed subject that cannot match the command filter.
+- No URLs, local paths, arbitrary options, email-body instructions, commands, forwarded email parts, or third-party addresses are followed. Bank on the integrity of the dedicated OS account and media folder; don't run the worker on a hostile multi-user host or expose the Chrome debug transport. Authorization and status exports remain local.
+- Optional manifest options: YouTube `visibility` (text), `made_for_kids` (boolean), `altered_content` (boolean); TikTok `visibility` (text), `ai_generated` (boolean), `allow_comments` (boolean); Facebook `allow_remix` (boolean). Destinations come from env, not the manifest. This default runner uses upstream platform constraints and revalidates before dispatch.
+- Intake and job rows commit in one transaction. A processed Gmail ID is not re-enqueued. A new Gmail message is a new submission, so sending the same file in a fresh message can intentionally post again. Receipts are best effort and are not sent twice after an uncertain send. A worker lock and atomic queue claim guard concurrent execution.
+- Preview never uploads. Live jobs record the configured destination and don't shift to another target if config changes. Jobs wait for a matching session; once a write attempt starts, uncertainty pauses the queue. A crash leaves the row `running`; a failed/ambiguous result becomes `review`. No automatic retry across the publish boundary. The platform remains the final source of truth for whether a tracked post is visible or scheduled.
+
+## Limits
+
+One Gmail account and a local CLI worker. No web dashboard, inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.

@@ -1,0 +1,218 @@
+from __future__ import annotations
+
+import json
+from dataclasses import replace
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+
+from social_pilot.config import Settings
+from social_pilot.gmail_client import GmailSource, scopes
+from social_pilot.intake import parse_upload
+from social_pilot.mail_source import Attachment, BadCommand
+from social_pilot.queue import Queue
+from social_pilot.worker import BrowserPublisher, drain, poll
+
+VIDEO = Attachment("demo.mp4", b"\x00\x00\x00\x18ftypmp42")
+JOB = {"video": VIDEO.filename, "platform": "youtube", "title": "شرح", "options": {"visibility": "private"}}
+TARGET = "UC" + "A" * 22
+
+
+def pack(*jobs):
+    return [Attachment("jobs.json", json.dumps({"jobs": jobs}).encode()), VIDEO]
+
+
+class Mail:
+    def __init__(self, *batches):
+        self.messages = {str(i): b for i, b in enumerate(batches)}
+        self.receipts = []
+
+    def candidates(self):
+        return list(reversed(self.messages))
+
+    def attachments(self, mid):
+        return self.messages[mid]
+
+    def report(self, state, ref):
+        self.receipts.append((state, ref))
+
+
+class Publisher:
+    def __init__(self, *, online=True, fail=False):
+        self.online, self.fail, self.calls = online, fail, []
+
+    async def ready(self, platform, target):
+        assert platform == "youtube" and target == TARGET
+        return self.online
+
+    async def post(self, job):
+        self.calls.append(job)
+        if self.fail:
+            raise TimeoutError
+        return {"ok": True, "status": "scheduled" if job.get("schedule_at") else "published"}
+
+
+def test_preview_keeps_mode_after_live_switch(tmp_path):
+    cfg = Settings(tmp_path)
+    q = Queue(cfg.home)
+    source = Mail(pack(JOB), pack({**JOB, "caption_file": "/etc/passwd"}))
+    assert poll(source, q, cfg) == 1
+    assert poll(source, q, cfg) == 0
+    assert [s.split()[0] for s, _ in source.receipts] == ["Accepted", "Rejected"]
+    assert q.status()["counts"] == {"queued": 1}
+    assert len(list((tmp_path / "media").iterdir())) == 1
+
+
+async def test_preview_drains_without_publishing(tmp_path):
+    cfg = Settings(tmp_path)
+    q = Queue(cfg.home)
+    poll(Mail(pack(JOB)), q, cfg)
+    pub = Publisher()
+    assert await drain(q, replace(cfg, live=True, youtube=TARGET), pub) == 1
+    assert q.status()["counts"] == {"validated": 1}
+    assert pub.calls == []
+
+
+async def test_live_waits_for_config_and_reconnect(tmp_path):
+    cfg = Settings(tmp_path, live=True, youtube=TARGET)
+    q = Queue(cfg.home)
+    poll(Mail(pack(JOB)), q, cfg)
+    pub = Publisher(online=False)
+    assert await drain(q, replace(cfg, youtube="UC" + "X" * 22), pub) == 0
+    assert await drain(q, cfg, pub) == 0
+    pub.online = True
+    assert await drain(q, cfg, pub) == 1
+    assert q.status()["counts"] == {"published": 1}
+    assert pub.calls[0]["options"]["channel_id"] == TARGET
+
+
+async def test_uncertain_write_stops_queue_without_retry(tmp_path):
+    cfg = Settings(tmp_path, live=True, youtube=TARGET)
+    q = Queue(cfg.home)
+    poll(Mail(pack(JOB), pack(JOB)), q, cfg)
+    pub = Publisher(fail=True)
+    assert await drain(q, cfg, pub) == 1
+    assert await drain(q, cfg, pub) == 0
+    assert q.status()["counts"] == {"queued": 1, "review": 1}
+    assert len(pub.calls) == 1
+    assert q.dismiss(1)
+    pub.fail = False
+    assert await drain(q, cfg, pub) == 1
+    assert q.status()["counts"] == {"dismissed": 1, "published": 1}
+
+
+def test_running_job_survives_reopen(tmp_path):
+    cfg = Settings(tmp_path)
+    q = Queue(cfg.home)
+    poll(Mail(pack(JOB), pack(JOB)), q, cfg)
+    assert q.claim(1)
+    other = Queue(cfg.home)
+    assert other.peek() is None and not other.claim(2)
+    assert other.dismiss(1)
+    assert other.peek()["id"] == 2
+
+
+@pytest.mark.parametrize("patch", [
+    {"video": "../../demo.mp4"}, {"video": "https://example.invalid/demo.mp4"},
+    {"options": {"visibility": "private", "channel_id": TARGET}}, {"options": {}},
+    {"options": {"visibility": "private", "made_for_kids": "false"}},
+    {"schedule_at": "2030-01-01T17:00"}, {"title": "<bad>"}, {"title": ""},
+    {"tags": [1]}, {"platform": "z"}, {"caption_file": "secret"}, {"platform": []},
+])
+def test_rejects_unsafe_and_invalid_fields(tmp_path, patch):
+    with pytest.raises(BadCommand):
+        parse_upload(pack({**JOB, **patch}), tmp_path, Settings(tmp_path))
+
+
+def test_csv_and_duplicates(tmp_path):
+    data = Path("examples/jobs.csv").read_bytes()
+    assert parse_upload([Attachment("jobs.csv", data), VIDEO], tmp_path, Settings(tmp_path))[0]["title"]
+    folder = tmp_path / "second"
+    folder.mkdir()
+    with pytest.raises(BadCommand, match="twice"):
+        parse_upload(pack(JOB, JOB), folder, Settings(tmp_path))
+
+
+def test_invalid_attachment_sets(tmp_path):
+    command = pack(JOB)
+    for batch in [command + [VIDEO], [command[0], Attachment(VIDEO.filename, b"bad")],
+                  command + [Attachment("/tmp/x.mp4", VIDEO.data)], [VIDEO], command + [Attachment("x.mov", VIDEO.data)]]:
+        with pytest.raises(BadCommand):
+            parse_upload(batch, tmp_path, Settings(tmp_path))
+
+
+def fake_gmail():
+    source = object.__new__(GmailSource)
+    source.owner = "owner@example.com"
+    source.reply = True
+    source.live_after_ms = 0
+    source.api = MagicMock()
+    return source, source.api.users().messages()
+
+
+def msg(*, labels=("SENT",), sender="owner@example.com", recipient="owner@example.com", subject="[pilot] test"):
+    return {"labelIds": labels, "payload": {"mimeType": "multipart/mixed", "headers": [
+        {"name": "From", "value": sender}, {"name": "To", "value": recipient}, {"name": "Subject", "value": subject},
+    ], "parts": [{"filename": "jobs.json", "mimeType": "application/json", "body": {"attachmentId": "att", "size": 2}}]}}
+
+
+@pytest.mark.parametrize("overrides", [
+    {"labels": ["INBOX"]}, {"labels": ["SENT", "TRASH"]}, {"sender": "stranger@example.com"},
+    {"recipient": "other@example.com"}, {"subject": "Re: [pilot] test"},
+])
+def test_gmail_rejects_before_attachment_download(overrides):
+    source, messages = fake_gmail()
+    messages.get().execute.return_value = msg(**overrides)
+    assert source.attachments("a") is None
+    messages.attachments.assert_not_called()
+
+
+def test_gmail_paginated_discovery_and_attachment_decode():
+    source, messages = fake_gmail()
+    messages.list().execute.side_effect = [{"messages": [{"id": "a"}], "nextPageToken": "p"}, {"messages": [{"id": "b"}]}]
+    assert source.candidates() == ["a", "b"]
+    assert messages.list.call_args.kwargs["pageToken"] == "p"
+    assert messages.list.call_args.kwargs["labelIds"] == ["SENT"]
+    messages.get().execute.return_value = msg()
+    messages.attachments().get().execute.return_value = {"data": "e30"}
+    assert source.attachments("a") == [Attachment("jobs.json", b"{}")]
+    messages.attachments().get().execute.return_value = {"data": "!!"}
+    with pytest.raises(BadCommand):
+        source.attachments("a")
+
+
+def test_gmail_recipient_and_scopes(tmp_path):
+    import base64
+    import email
+
+    cfg = Settings(tmp_path)
+    assert len(scopes(cfg)) == 1 and len(scopes(replace(cfg, reply=True))) == 2
+    source, messages = fake_gmail()
+    source.report("Accepted", "abcd")
+    raw = messages.send.call_args.kwargs["body"]["raw"]
+    sent = email.message_from_bytes(base64.urlsafe_b64decode(raw))
+    assert sent["To"] == source.owner and sent["From"] == source.owner
+    assert "[pilot]" not in sent["Subject"].lower()
+
+
+async def test_browser_adapter_waits_until_matching_session():
+    from unittest.mock import AsyncMock
+
+    service = MagicMock()
+    service.call = AsyncMock(side_effect=[
+        {"extension_connected": True}, {"youtube": {"logged_in": True, "detail": f"channel_id={TARGET}; ok"}},
+        [{"ok": True, "status": "published"}], {"extension_connected": False},
+    ])
+    adapter = BrowserPublisher(service)
+    assert await adapter.ready("youtube", TARGET)
+    assert (await adapter.post(JOB))["status"] == "published"
+    assert not await adapter.ready("youtube", TARGET)
+
+
+def test_live_cutover_skips_old_messages(tmp_path):
+    source, messages = fake_gmail()
+    source.live_after_ms = 1000
+    messages.get().execute.return_value = {**msg(), "internalDate": "999"}
+    assert source.attachments("old") is None
+    messages.attachments.assert_not_called()

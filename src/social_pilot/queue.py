@@ -1,0 +1,82 @@
+"""SQLite is the source of truth. Uncertain external writes are never retried."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS inbox (
+    source_key TEXT PRIMARY KEY, state TEXT NOT NULL, detail TEXT NOT NULL, created TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id INTEGER PRIMARY KEY, source_key TEXT NOT NULL REFERENCES inbox(source_key), payload TEXT NOT NULL,
+    state TEXT NOT NULL DEFAULT 'queued', result TEXT, live INTEGER NOT NULL, target TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, id);
+"""
+
+
+class Queue:
+    def __init__(self, home: Path):
+        home.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = home / "queue.sqlite3"
+        with self.connect() as db:
+            db.execute("PRAGMA journal_mode=WAL")
+            db.executescript(SCHEMA)
+
+    @contextmanager
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=10)
+        db.row_factory = sqlite3.Row
+        try:
+            db.execute("PRAGMA foreign_keys=ON")
+            with db:
+                yield db
+        finally:
+            db.close()
+
+    def has(self, key: str) -> bool:
+        with self.connect() as db:
+            return bool(db.execute("SELECT 1 FROM inbox WHERE source_key=?", (key,)).fetchone())
+
+    def record(self, key: str, state: str, detail: str = "", *, jobs: list[dict] | None = None,
+               live: bool = False, targets: dict[str, str] | None = None) -> bool:
+        with self.connect() as db:
+            ok = db.execute("INSERT OR IGNORE INTO inbox(source_key,state,detail) VALUES(?,?,?)",
+                            (key, state, detail)).rowcount
+            if ok:
+                for job in jobs or []:
+                    db.execute("INSERT INTO jobs(source_key,payload,live,target) VALUES(?,?,?,?)",
+                               (key, json.dumps(job, ensure_ascii=False), live, (targets or {}).get(job['platform'], '')))
+            return bool(ok)
+
+    def peek(self):
+        with self.connect() as db:
+            return db.execute("""SELECT * FROM jobs WHERE state='queued'
+                                 AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN ('running','review'))
+                                 ORDER BY id LIMIT 1""").fetchone()
+
+    def claim(self, job_id: int) -> bool:
+        with self.connect() as db:
+            return bool(db.execute("""UPDATE jobs SET state='running' WHERE id=? AND state='queued'
+                                      AND NOT EXISTS (SELECT 1 FROM jobs WHERE state IN ('running','review'))""",
+                                   (job_id,)).rowcount)
+
+    def finish(self, job_id: int, state: str, result: dict):
+        with self.connect() as db:
+            db.execute("UPDATE jobs SET state=?,result=? WHERE id=? AND state='running'",
+                       (state, json.dumps(result, ensure_ascii=False), job_id))
+
+    def dismiss(self, job_id: int) -> bool:
+        with self.connect() as db:
+            return bool(db.execute("UPDATE jobs SET state='dismissed' WHERE id=? AND state IN ('running','review')",
+                                   (job_id,)).rowcount)
+
+    def status(self) -> dict:
+        with self.connect() as db:
+            counts = dict(db.execute("SELECT state,count(*) FROM jobs GROUP BY state").fetchall())
+            rows = db.execute("SELECT id,source_key,state,target,result FROM jobs ORDER BY id DESC LIMIT 30")
+            inbox = db.execute("SELECT * FROM inbox WHERE state!='ignored' ORDER BY rowid DESC LIMIT 20")
+            return {"counts": counts, "jobs": [dict(row) for row in rows], "inbox": [dict(row) for row in inbox]}

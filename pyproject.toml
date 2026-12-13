@@ -1,0 +1,59 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "social-pilot"
+dynamic = ["version"]
+description = "Self-hosted platform that turns your Gmail inbox into the command channel for social-publish-mcp: email a video, it gets validated, queued and published to YouTube, Facebook and TikTok"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.10"
+keywords = ["gmail", "gmail-api", "social-media", "scheduler", "publishing", "youtube", "facebook", "tiktok",
+            "self-hosted", "automation", "mcp"]
+dependencies = [
+    # the publishing engine + validation logic, pinned to the reviewed commit
+    "social-publish-mcp @ git+https://github.com/Atidel111/social-publish-mcp.git@aaf5a41293d43209137d1f22fd01d7f50822a573",
+    # the Gmail layer: Google's official API client (imported lazily, only needed for the real Gmail source)
+    "google-api-python-client>=2.100",
+    "google-auth-oauthlib>=1.2",
+    "google-auth>=2.20",
+    "google-auth-httplib2>=0.2",
+    "httplib2>=0.22",
+    "filelock>=3.13",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-asyncio>=0.23", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/Atidel111/social-pilot"
+Issues = "https://github.com/Atidel111/social-pilot/issues"
+Changelog = "https://github.com/Atidel111/social-pilot/blob/main/CHANGELOG.md"
+
+[project.scripts]
+social-pilot = "social_pilot.cli:main"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.version]
+path = "src/social_pilot/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/social_pilot"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "README.ar.md", "LICENSE", "CHANGELOG.md"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 130
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP", "I"]

@@ -1,0 +1,42 @@
+# Social Pilot
+
+[العربية](README.ar.md) · [Architecture](docs/ARCHITECTURE.md)
+
+Turn an email you send to yourself into a validated social-video queue. Social Pilot runs on a machine you control. It uses the official Gmail API for intake and reuses [Social Publish MCP](https://github.com/Atidel111/social-publish-mcp) for validation and optional YouTube, Facebook and TikTok publishing. No AI model, third-party Gmail gateway, or public listener is needed. Google still hosts your Gmail, and the social platforms still require an authenticated Chrome session.
+
+## Start in validation mode
+
+1. Install Git, Python 3.10 or newer, and [uv](https://docs.astral.sh/uv/getting-started/installation/). From this checkout, run `uv sync --locked`.
+2. Follow [Google's Gmail Python quickstart](https://developers.google.com/workspace/gmail/api/quickstart/python) to enable Gmail API in your own project, set up OAuth consent, and create a **Desktop app** OAuth client. If your consent app is in Testing mode, add your Gmail account as a test user. Download the credentials JSON to `~/.social-pilot/credentials.json` (create the folder first). Don't upload this file or the token to GitHub. Never paste either into an email. Google may expire refresh tokens for external apps left in Testing mode, so reconnect if needed.
+3. Copy `.env.example` to `.env`. Replace the sample Gmail address with the exact primary address you will authorize. On Linux/macOS, run `set -a; . ./.env; set +a`. On Windows PowerShell, set the same values with `$env:SOCIAL_PILOT_GMAIL_ACCOUNT = 'you@gmail.com'`, etc. The program does not load `.env` itself.
+4. Run `uv run social-pilot auth` on the machine where you can complete the consent screen in your local browser. Check the listed Gmail account and scope before accepting. The authorization is saved locally in `gmail-token.json` under the same data folder. If changing scopes or accounts, rerun `auth`. Don't run as root.
+5. Compose a **new email to yourself** (no CC/BCC), subject `[pilot] first test`. Attach `examples/jobs.json` **or** `examples/jobs.csv`, keeping its filename, and a short video named `demo.mp4`. Send it, then run:
+
+   ```sh
+   uv run social-pilot poll
+   uv run social-pilot publish
+   uv run social-pilot status
+   ```
+
+   Expect `accepted` for the batch and `validated` for the job. No browser, upload, or post is attempted in this mode. Each Gmail message ID is handled once, including rejected submissions; send a **new** email after fixing one.
+
+## Send a batch
+
+- Email body and links are ignored. Attach exactly one `jobs.json` or `jobs.csv` and the videos by filename. No folders, Drive links, external URLs, or sender-specified accounts. Use simple ASCII filenames ending in `.mp4` or `.mov`. Maximum 20 MiB decoded attachments per email, up to 9 videos and 12 jobs. MIME/container checks don't replace decoding a video; the target may still reject the encoding.
+- Fields: `platform`, `video`, and `caption`; `title` is required on YouTube. Optional: `tags`, `schedule_at`, and `options`. For YouTube or TikTok, set `options.visibility` explicitly. YouTube accepts `public`, `unlisted`, `private`; TikTok accepts `everyone`, `friends`, `only_me`. Facebook uses the configured Business Suite asset and its audience. For CSV, use `|` between tags and a quoted JSON object for options. The names and types of other supported options are in [Architecture](docs/ARCHITECTURE.md).
+- Omit `schedule_at` to post when processed. Otherwise use ISO 8601 with an offset, e.g. `2030-03-12T17:00:00+01:00` (replace with your target date). Social Pilot submits a schedule to the platform rather than waiting until the scheduled minute. Leave enough lead time, including the polling interval and upload time. If the schedule has become invalid, it will not be changed to “post now”. TikTok may round to a five-minute slot.
+
+## Enable live publishing when ready
+
+1. On the **same** always-on machine, set up the pinned publishing engine's companion extension with `uv run social-publish-mcp setup --no-open`, then load the printed extension folder in Chrome with **Load unpacked**. Keep a dedicated Chrome profile, sign in to the intended accounts, and set `SOCIAL_PUBLISH_EXTENSION_IDS` to the installed extension ID from `chrome://extensions`. Leave the WebSocket bound to loopback. Do not expose it to your network.
+2. Use `uv run social-publish-mcp --check` to confirm the account-check command and the selected accounts. Set the platform pins in `.env` for only the accounts you use. For Facebook, the worker requires the legacy account check to report the exact `asset_id=…`; if Business Suite only reports a display name, the job waits instead of guessing. TikTok has no stable account ID in this adapter: it requires an exact reported account name and a dedicated, single-account Chrome profile. If the name is unavailable, the job waits. Don't switch accounts while the worker runs.
+3. Reload the env with `SOCIAL_PILOT_LIVE=1` and `SOCIAL_PILOT_LIVE_AFTER` set to your cutover time in ISO 8601 with an offset. Send a **new** manifest after that time. Validation-only jobs stay validation-only even after the switch. If this is the first run, use validation mode first to consume existing candidates. To receive self-addressed bilingual intake receipts, set `SOCIAL_PILOT_REPLY=1` and rerun `auth` for the optional Gmail send scope. No third-party addresses receive mail.
+4. Run `uv run social-pilot run` in a local supervisor using the same OS account as Chrome. The default poll interval is one hour. Start with a private or otherwise low-risk test on the target first. Keep Chrome and the machine on. There is no unattended login recovery or remote access server.
+
+Use `uv run social-pilot status` for job results, rejection reasons and run states. A job in `running` after a crash, or `review`, pauses the queue: check the platform itself first. When you've checked it, stop the worker and run `uv run social-pilot dismiss JOB_ID --checked-platform`. That command does not repost anything. If you verified no post landed, send a fresh command. Uploaded media and local history persist under your data directory; clean up old media only after jobs finish. Protect or encrypt local backups, and don't copy the credentials into a repository.
+
+## Development
+
+`uv sync --locked --extra dev` · `uv run --locked ruff check .` · `uv run --locked pytest -q`
+
+Tests do not access a real Gmail account, Chrome profile or social account. MIT licensed; the underlying [original publication engine](https://github.com/h4775346/social-publish-mcp) and [reviewed fork](https://github.com/Atidel111/social-publish-mcp) retain their attribution and license.
