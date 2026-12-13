@@ -1,4 +1,6 @@
 import json
+from dataclasses import replace
+from pathlib import Path
 from unittest.mock import Mock
 
 import httplib2
@@ -249,7 +251,7 @@ def test_apply_uploads_banner_and_ticks_checklist(local):
     assert result["state"] == "applied"
     insert = api.channelBanners.return_value.insert
     insert.assert_called_once()
-    assert insert.call_args.kwargs["media_body"]._filename == asset["path"]
+    assert insert.call_args.kwargs["media_body"].size() == asset["bytes"]
     fields = api.channels.return_value.update.call_args.kwargs["body"]["brandingSettings"]
     assert fields["image"]["bannerExternalUrl"] == NEW_BANNER
     assert fields["channel"]["description"] == DRAFT.description
@@ -283,3 +285,148 @@ def test_unconfirmed_banner_marks_review(local):
         run_setup(q, cfg, api, DRAFT, preview["preview_id"])
     assert setup_status(q, cfg)["last_write"]["state"] == "review_required"
     assert not youtube_steps(q)[5]
+
+
+def approve_unattended(q, cfg, row=None):
+    preview = run_setup(q, cfg, mock_api({"items": [row or channel()]}), DRAFT)
+    return replace(cfg, zero_touch=True, youtube_approved_preview_id=preview["preview_id"])
+
+
+def test_unattended_applies_exact_plan_once(local):
+    q, cfg = local
+    write_banner(cfg.home)
+    cfg = approve_unattended(q, cfg)
+    after = channel(description=DRAFT.description, keywords=DRAFT.keywords)
+    after["brandingSettings"]["image"] = {"bannerExternalUrl": NEW_BANNER}
+    api = banner_api(mock_api({"items": [channel()]}, {"items": [after]}))
+    out = run_setup(q, cfg, api, DRAFT, unattended=True)
+    assert out["state"] == "applied"
+    assert out["studio_manual"]["name_and_handle"]["checklist_step"] == 2
+    assert out["studio_manual"]["profile_picture"]["checklist_step"] == 7
+    assert "Upload or Change" in out["studio_manual"]["profile_picture"]["en"]
+    assert "تحميل" in out["studio_manual"]["profile_picture"]["ar"]
+    assert not youtube_steps(q)[2] and not youtube_steps(q)[7]
+    assert youtube_steps(q)[4] and youtube_steps(q)[5]
+    assert run_setup(q, cfg, api, DRAFT, unattended=True)["state"] == "already_applied"
+    api.channels.return_value.update.assert_called_once()
+    api.channelBanners.return_value.insert.assert_called_once()
+
+
+@pytest.mark.parametrize("option, value, error", [
+    ("zero_touch", False, "ZERO_TOUCH"),
+    ("owner", "", "Gmail owner"),
+    ("youtube", "", "exact channel ID"),
+    ("youtube_approved_preview_id", "x", "APPROVED_PREVIEW_ID"),
+])
+def test_unattended_preconditions(local, option, value, error):
+    q, cfg = local
+    cfg = replace(approve_unattended(q, cfg), **{option: value})
+    api = mock_api()
+    with pytest.raises(SetupError, match=error):
+        run_setup(q, cfg, api, DRAFT, unattended=True)
+    api.channels.assert_not_called()
+
+
+@pytest.mark.parametrize("change", ["draft", "channel", "current", "banner", "owner"])
+def test_unattended_rejects_stale_or_wrong_plan(local, change):
+    q, cfg = local
+    write_banner(cfg.home)
+    cfg = approve_unattended(q, cfg)
+    row, draft = channel(), DRAFT
+    if change == "draft":
+        draft = replace(DRAFT, description="Not approved")
+    elif change == "channel":
+        row = channel(B)
+        cfg = replace(cfg, youtube=B)
+    elif change == "current":
+        row = channel(country="FR")
+    elif change == "banner":
+        (cfg.home / "brand" / "assets" / "banner.png").unlink()
+    elif change == "owner":
+        cfg = replace(cfg, owner="different@example.test")
+    api = mock_api({"items": [row]})
+    with pytest.raises(SetupError, match="preview is stale"):
+        run_setup(q, cfg, api, draft, unattended=True)
+    api.channels.return_value.update.assert_not_called()
+    api.channelBanners.assert_not_called()
+
+
+def test_flag_does_not_make_normal_preview_mutating(local):
+    q, cfg = local
+    cfg = approve_unattended(q, cfg)
+    api = mock_api({"items": [channel()]})
+    assert run_setup(q, cfg, api, DRAFT)["state"] == "preview"
+    api.channels.return_value.update.assert_not_called()
+
+
+def test_unattended_uncertain_attempt_not_retried(local):
+    q, cfg = local
+    cfg = approve_unattended(q, cfg)
+    api = mock_api({"items": [channel()]}, {"items": [channel()]})
+    with pytest.raises(SetupError, match="did not confirm"):
+        run_setup(q, cfg, api, DRAFT, unattended=True)
+    with pytest.raises(SetupError, match="uncertain attempt"):
+        run_setup(q, cfg, api, DRAFT, unattended=True)
+    api.channels.return_value.update.assert_called_once()
+    assert setup_status(q, cfg)["last_write"]["state"] == "review_required"
+
+
+def test_unattended_missing_channel_never_selects_another(local):
+    q, cfg = local
+    cfg = approve_unattended(q, cfg)
+    api = mock_api({"items": [channel(B)]})
+    with pytest.raises(SetupError, match="No exact channel"):
+        run_setup(q, cfg, api, DRAFT, unattended=True)
+    api.channels.return_value.update.assert_not_called()
+
+
+def test_banner_modified_after_check_is_not_sent(local, monkeypatch):
+    from social_pilot.branding import banner_asset, render_placeholder_png
+
+    q, cfg = local
+    write_banner(cfg.home)
+    cfg = approve_unattended(q, cfg)
+
+    def swap_after_read(settings):
+        item = banner_asset(settings)
+        Path(item["path"]).write_bytes(render_placeholder_png("ALT", 64, 36))
+        return item
+
+    monkeypatch.setattr("social_pilot.youtube_setup.banner_asset", swap_after_read)
+    api = mock_api({"items": [channel()]})
+    with pytest.raises(SetupError, match="local banner changed"):
+        run_setup(q, cfg, api, DRAFT, unattended=True)
+    api.channelBanners.assert_not_called()
+    api.channels.return_value.update.assert_not_called()
+
+
+def test_checklist_migration_preserves_verified_banner_without_ticking_avatar(local):
+    q, _ = local
+    with q.connect() as db:
+        db.execute("INSERT INTO setup_steps VALUES ('youtube',5,'Old combined artwork','Old',1,CURRENT_TIMESTAMP)")
+    assert youtube_steps(q)[5] and not youtube_steps(q)[7]
+    with q.connect() as db:
+        assert db.execute("SELECT title_en FROM setup_steps WHERE platform='youtube' AND step_index=5").fetchone()[0] == (
+            "Publish the channel banner")
+
+
+def test_cli_routes_unattended_only_when_explicit(tmp_path, monkeypatch, capsys):
+    from social_pilot.cli import main
+
+    monkeypatch.setenv("SOCIAL_PILOT_HOME", str(tmp_path))
+    monkeypatch.setenv("SOCIAL_PILOT_ZERO_TOUCH", "1")
+    monkeypatch.setenv("SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID", "a" * 64)
+    fake = Mock(return_value={"state": "applied"})
+    monkeypatch.setattr("social_pilot.cli.setup", fake)
+    assert main(["youtube-setup", "--unattended"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"state": "applied"}
+    assert fake.call_args.args[1].zero_touch
+    assert fake.call_args.args[1].youtube_approved_preview_id == "a" * 64
+    assert fake.call_args.kwargs == {"unattended": True}
+    assert main(["youtube-setup"]) == 0
+    assert fake.call_args.kwargs == {"unattended": False}
+    main(["youtube-setup", "--status"])
+    assert fake.call_count == 2
+    with pytest.raises(SystemExit) as exc:
+        main(["youtube-setup", "--apply", "b" * 64, "--unattended"])
+    assert exc.value.code == 2

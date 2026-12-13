@@ -31,6 +31,8 @@ class Settings:
     image_provider: str = "none"
     image_model: str = "gpt-image-1"
     youtube_setup: bool = False
+    zero_touch: bool = False
+    youtube_approved_preview_id: str = ""
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -64,6 +66,8 @@ class Settings:
             image_provider=os.environ.get("SOCIAL_PILOT_IMAGE_PROVIDER", "none").strip().lower(),
             image_model=os.environ.get("SOCIAL_PILOT_IMAGE_MODEL", "gpt-image-1").strip(),
             youtube_setup=flag("SOCIAL_PILOT_YOUTUBE_SETUP"),
+            zero_touch=flag("SOCIAL_PILOT_ZERO_TOUCH"),
+            youtube_approved_preview_id=os.environ.get("SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID", "").strip(),
             llm_timeout=int(os.environ.get("SOCIAL_PILOT_LLM_TIMEOUT", "30")),
         )
         if settings.youtube and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube):

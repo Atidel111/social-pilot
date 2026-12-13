@@ -106,6 +106,7 @@ def main(argv: list[str] | None = None) -> int:
     youtube_cmd = subs.add_parser("youtube-setup", help="Preview or apply brand metadata on an owned YouTube channel")
     yt_action = youtube_cmd.add_mutually_exclusive_group()
     yt_action.add_argument("--apply", metavar="PREVIEW_ID", help="Apply the exact preview to the pinned channel")
+    yt_action.add_argument("--unattended", action="store_true", help="Apply one exact pre-approved preview without prompts")
     yt_action.add_argument("--status", action="store_true", help="Show the last recorded setup result without network access")
     seo_cmd = subs.add_parser("seo", help="Draft search metadata for a video topic")
     seo_cmd.add_argument("topic")
@@ -177,8 +178,9 @@ def main(argv: list[str] | None = None) -> int:
                           "for generated art, or replace the files with your own.")
                 return 0
             if args.command == "youtube-setup":
-                print(json.dumps(setup(q, cfg, args.apply), ensure_ascii=False, indent=2))
-                return 0
+                outcome = setup(q, cfg, args.apply, unattended=args.unattended)
+                print(json.dumps(outcome, ensure_ascii=False, indent=2))
+                return int(args.unattended and outcome["state"] not in {"applied", "already_current", "already_applied"})
             if args.command == "onboard":
                 if not args.skip_auth:
                     authorize(cfg)

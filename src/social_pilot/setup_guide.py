@@ -17,9 +17,11 @@ STEPS: dict[str, list[tuple[str, str]]] = {
         ("Verify the channel with your phone number (unlocks uploads over 15 min)",
          "فعّل القناة برقم هاتفك (يفتح رفع فيديوهات أطول من 15 دقيقة)"),
         ("Add the bio, description and keywords from your brand kit", "أضف النبذة والوصف والكلمات المفتاحية من ملف الهوية"),
-        ("Upload a profile picture and banner", "ارفع صورة القناة والغلاف"),
+        ("Publish the channel banner", "انشر غلاف القناة"),
         ("pin: copy the channel ID (UC...) from YouTube Studio settings into SOCIAL_PILOT_YOUTUBE_CHANNEL_ID",
          "pin: انسخ معرّف القناة (UC...) من إعدادات YouTube Studio إلى SOCIAL_PILOT_YOUTUBE_CHANNEL_ID"),
+        ("Upload the profile picture in YouTube Studio > Customization > Profile",
+         "ارفع صورة القناة في YouTube Studio ← التخصيص ← الملف الشخصي"),
     ],
     "tiktok": [
         ("Install TikTok and sign up with your Gmail address", "ثبّت تيك توك وسجّل بعنوان Gmail نفسه"),
@@ -52,7 +54,9 @@ def ensure_steps(q: Queue) -> None:
         for platform, steps in STEPS.items():
             for index, (title_en, title_ar) in enumerate(steps, 1):
                 db.execute(
-                    "INSERT OR IGNORE INTO setup_steps(platform,step_index,title_en,title_ar) VALUES(?,?,?,?)",
+                    "INSERT INTO setup_steps(platform,step_index,title_en,title_ar) VALUES(?,?,?,?) "
+                    "ON CONFLICT(platform,step_index) DO UPDATE SET title_en=excluded.title_en, title_ar=excluded.title_ar "
+                    "WHERE title_en<>excluded.title_en OR title_ar<>excluded.title_ar",
                     (platform, index, title_en, title_ar),
                 )
 

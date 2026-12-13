@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+
+- Added opt-in `youtube-setup --unattended`: apply one explicitly pre-approved description, keyword and optional banner plan to the pinned channel using YouTube Data API, without prompts during the run. Rejected stale plans and uncertain attempts do not write or replay, respectively.
+- Bilingual Studio guidance covers channel name, handle and avatar. Banner and avatar are separate checklist items, so an API banner upload cannot mark the avatar done. No Studio automation, channel creation or verification added.
+
 ## 0.4.0
 
 - Added `brandassets`: channel logo (800x800) and banner (2560x1440) from the brand kit, written to `brand/assets/` with a manifest. Default is a deterministic local placeholder (stdlib PNG plus editable SVG, no new dependencies); `SOCIAL_PILOT_IMAGE_PROVIDER=openai-compatible` generates art through the configured LLM endpoint instead, and a provider failure writes nothing.

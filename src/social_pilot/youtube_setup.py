@@ -6,6 +6,8 @@ import json
 import re
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
+from io import BytesIO
+from pathlib import Path
 
 import google_auth_httplib2
 import httplib2
@@ -13,9 +15,9 @@ from google.auth.exceptions import GoogleAuthError
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
-from googleapiclient.http import MediaFileUpload
+from googleapiclient.http import MediaIoBaseUpload
 
-from .branding import BrandingError, banner_asset
+from .branding import MAX_BANNER_BYTES, PNG_SIG, BrandingError, banner_asset
 from .config import Settings
 from .gmail_client import YOUTUBE_SCOPE, GmailSource, scopes
 from .queue import Queue
@@ -23,6 +25,21 @@ from .setup_guide import mark_done
 
 CREATE_GUIDE = "https://support.google.com/youtube/answer/1646861"
 PROFILE_GUIDE = "https://support.google.com/youtube/answer/2657964"
+ARTWORK_GUIDE = "https://support.google.com/youtube/answer/10456525"
+STUDIO_STEPS = {
+    "name_and_handle": {
+        "checklist_step": 2, "guide": PROFILE_GUIDE,
+        "en": "In YouTube Studio, select Customization > Profile. Edit Name and Handle, then select Publish.",
+        "ar": "في YouTube Studio اختر التخصيص ← الملف الشخصي. عدّل الاسم والمعرّف ثم اضغط نشر.",
+    },
+    "profile_picture": {
+        "checklist_step": 7, "guide": ARTWORK_GUIDE,
+        "en": "In YouTube Studio, select Customization > Profile. Under Picture, select Upload or Change, "
+              "choose brand/assets/logo.png, adjust the crop, select Done, then select Publish.",
+        "ar": "في YouTube Studio اختر التخصيص ← الملف الشخصي. أسفل الصورة اختر تحميل أو تغيير، "
+              "وحدّد brand/assets/logo.png، واضبط الاقتصاص ثم اضغط تم وبعدها نشر.",
+    },
+}
 CHANNEL_ID = re.compile(r"UC[A-Za-z0-9_-]{22}")
 # Updating the brandingSettings part can remove omitted fields. Keep the existing
 # documented writable fields and stop if the response contains an unknown one.
@@ -171,8 +188,14 @@ def _apply(q: Queue, cfg: Settings, api, row: dict, changes: dict, banner: dict 
     uploaded = None
     try:
         if banner is not None:
-            media = MediaFileUpload(banner["path"], mimetype="image/png")
-            answer = api.channelBanners().insert(body={}, media_body=media).execute(num_retries=0)
+            with Path(banner["path"]).open("rb") as source:
+                data = source.read(MAX_BANNER_BYTES + 1)
+            if (not data.startswith(PNG_SIG) or len(data) > MAX_BANNER_BYTES
+                    or hashlib.sha256(data).hexdigest() != banner["sha256"]):
+                raise SetupError("The local banner changed after preview; no update submitted.")
+            with BytesIO(data) as buffer:
+                media = MediaIoBaseUpload(buffer, mimetype="image/png")
+                answer = api.channelBanners().insert(body={}, media_body=media).execute(num_retries=0)
             uploaded = answer["url"]
             if not isinstance(uploaded, str) or not uploaded.startswith("https://"):
                 raise SetupError("YouTube returned an unusable banner URL. Check the channel in Studio before retrying.")
@@ -190,13 +213,27 @@ def _apply(q: Queue, cfg: Settings, api, row: dict, changes: dict, banner: dict 
              "banner": "applied" if uploaded is not None else "skipped_no_asset"}
     mark_done(q, "youtube", 4)  # bio/description/keywords step of the guided checklist
     if uploaded is not None:
-        mark_done(q, "youtube", 5)  # artwork step; the profile picture still uploads in Studio
+        mark_done(q, "youtube", 5)  # banner only; Studio profile picture is tracked separately
     return _persist(q, cfg.owner, "write", {"state": "applied", "channel_id": channel, "steps": steps})
 
 
-def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None = None) -> dict:
+def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None = None,
+              *, unattended: bool = False) -> dict:
+    plan_key = None
+    if unattended:
+        if apply_id is not None or not cfg.zero_touch or not cfg.owner or not CHANNEL_ID.fullmatch(cfg.youtube):
+            raise SetupError("Unattended setup needs SOCIAL_PILOT_ZERO_TOUCH=1, the Gmail owner and an exact channel ID.")
+        apply_id = cfg.youtube_approved_preview_id
+        if not re.fullmatch(r"[a-f0-9]{64}", apply_id):
+            raise SetupError("Set SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID to an exact preview you reviewed and approved.")
+        plan_key = f"youtube_setup:{cfg.owner}:unattended:{cfg.youtube}:{apply_id}"
+        consumed = q.get_profile(plan_key)
+        if consumed == "applied":
+            return {"state": "already_applied", "channel_id": cfg.youtube, "preview_id": apply_id}
+        if consumed is not None:
+            raise SetupError("This unattended plan has an uncertain attempt. Check YouTube Studio before starting a new plan.")
     rows = owned_channels(api)
-    guidance = {"name": draft.name, "handle_suggestion": draft.handle,
+    guidance = {"name": draft.name, "handle_suggestion": draft.handle, "studio_manual": STUDIO_STEPS,
                 "create_guide": CREATE_GUIDE, "name_and_handle_guide": PROFILE_GUIDE}
     if not rows:
         state = "manual_create"
@@ -244,20 +281,28 @@ def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None =
             if preview_id != apply_id:
                 raise SetupError("The preview is stale or differs from this channel. Run youtube-setup again before applying.")
             if state == "already_current":
+                if plan_key:
+                    mark_done(q, "youtube", 4)
                 return {"state": state, **result}
-            return _apply(q, cfg, api, row, changes, banner) | guidance
+            if plan_key:
+                # CLI operator lock serializes callers. Never replay an attempt that may have landed.
+                q.set_profile(plan_key, "review_required")
+            applied = _apply(q, cfg, api, row, changes, banner)
+            if plan_key:
+                q.set_profile(plan_key, "applied")
+            return applied | guidance
     _persist(q, cfg.owner, "check", {"state": state})
     if apply_id is not None:
         raise SetupError("No exact channel selected. Run youtube-setup without --apply and follow the instructions.")
     return {"state": state, **result}
 
 
-def setup(q: Queue, cfg: Settings, apply_id: str | None = None) -> dict:
+def setup(q: Queue, cfg: Settings, apply_id: str | None = None, *, unattended: bool = False) -> dict:
     if not cfg.youtube_setup:
         raise SetupError("Enable SOCIAL_PILOT_YOUTUBE_SETUP=1 first. See the YouTube setup section in the README.")
     draft = load_draft(cfg)
     api = youtube_api(cfg)
     try:
-        return run_setup(q, cfg, api, draft, apply_id)
+        return run_setup(q, cfg, api, draft, apply_id, unattended=unattended)
     finally:
         api.close()

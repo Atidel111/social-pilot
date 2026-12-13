@@ -74,3 +74,20 @@ the branding part, so the code carries through known settings and stops on
 unknown settings. The only proposed edits are description and keywords. It
 records an uncertainty marker before writing and uses a fresh read to confirm
 the result. No background retries or browser-based account creation are added.
+
+## Unattended official API setup (0.5)
+
+The operator reviews the ordinary preview and pins its ID in the local environment.
+Only the explicit `youtube-setup --unattended` command with zero-touch enabled can use
+that approval. The fingerprint binds the Gmail owner, exact YouTube channel, current
+branding, requested description/keywords and optional banner SHA-256. The uploader
+uses the same verified bytes in memory to avoid a file change after the hash check.
+The CLI operator lock serializes attempts. SQLite records the approved plan as
+uncertain before calling the API, records confirmation after read-back, and blocks
+replays of that plan. Normal preview and interactive apply remain separate.
+
+[The developer policies](https://developers.google.com/youtube/terms/developer-policies)
+require clear, prior express consent for writes. The [YouTube Terms of Service](https://www.youtube.com/t/terms)
+restrict automated access. Community GitHub tools inspected cover video upload and draft UI,
+not a supported Studio channel-profile workflow; none was copied or made a dependency.
+Name, handle and avatar changes use the bilingual manual checklist and are not sent to the bridge.
