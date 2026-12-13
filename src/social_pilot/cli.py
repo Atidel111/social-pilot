@@ -14,7 +14,11 @@ from social_publish_mcp.server import Service
 
 from .config import Settings
 from .gmail_client import GmailSource, authorize
+from .niche import NicheAnswers, choose_niche, proposal_dict
+from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
 from .queue import Queue
+from .seo import apply_to_job, optimize
+from .setup_guide import checklist, mark_done, reset_platform
 from .worker import BrowserPublisher, drain, poll
 
 LOG = logging.getLogger(__name__)
@@ -54,6 +58,14 @@ async def operate(command: str, q: Queue, cfg: Settings) -> int:
             await service.stop()
 
 
+def _answers_from_args(args) -> NicheAnswers:
+    languages = tuple(x.strip().lower() for x in args.languages.split(",") if x.strip()) or ("ar",)
+    return NicheAnswers(
+        interests=args.interests, languages=languages, region=args.region.strip(),
+        style=args.style, hours_per_week=args.hours,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="social-pilot")
     subs = parser.add_subparsers(required=True, dest="command")
@@ -62,6 +74,39 @@ def main(argv: list[str] | None = None) -> int:
     dismiss = subs.add_parser("dismiss", help="Resolve a stopped or uncertain job without retrying it")
     dismiss.add_argument("id", type=int)
     dismiss.add_argument("--checked-platform", required=True, action="store_true")
+    onboard_cmd = subs.add_parser(
+        "onboard", help="Gmail sign-in, niche selection, brand kit and guided account setup")
+    onboard_cmd.add_argument("--interests", required=True, help="Your interests, free text (Arabic or English)")
+    onboard_cmd.add_argument("--languages", default="ar", help="Comma-separated content languages, e.g. ar,en")
+    onboard_cmd.add_argument("--region", default="", help="Target region, e.g. MENA")
+    onboard_cmd.add_argument("--style", default="educational", choices=["educational", "entertainment", "reviews"])
+    onboard_cmd.add_argument("--hours", type=int, default=5, help="Hours per week you can spend")
+    onboard_cmd.add_argument("--brand-hint", default="", help="Optional name/word the brand should build on")
+    onboard_cmd.add_argument("--skip-auth", action="store_true", help="Keep the existing Gmail authorization")
+    niche_cmd = subs.add_parser("niche", help="Show the stored or a fresh niche proposal as JSON")
+    niche_cmd.add_argument("--interests", default="", help="Re-run selection with new interests instead")
+    niche_cmd.add_argument("--languages", default="ar")
+    niche_cmd.add_argument("--region", default="")
+    niche_cmd.add_argument("--style", default="educational", choices=["educational", "entertainment", "reviews"])
+    niche_cmd.add_argument("--hours", type=int, default=5)
+    niche_cmd.add_argument("--save", action="store_true", help="Store a fresh proposal (replaces the stored one)")
+    brand_cmd = subs.add_parser("brandkit", help="Regenerate the brand kit from the stored niche")
+    brand_cmd.add_argument("--brand-hint", default="")
+    setup_cmd = subs.add_parser("setup", help="Guided per-platform account setup checklist")
+    setup_subs = setup_cmd.add_subparsers(required=True, dest="setup_command")
+    setup_subs.add_parser("list")
+    done_cmd = setup_subs.add_parser("done")
+    done_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    done_cmd.add_argument("step", type=int)
+    reset_cmd = setup_subs.add_parser("reset")
+    reset_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    seo_cmd = subs.add_parser("seo", help="Draft search metadata for a video topic")
+    seo_cmd.add_argument("topic")
+    seo_cmd.add_argument("--platforms", default="youtube,tiktok,facebook",
+                         help="Comma-separated: youtube,tiktok,facebook")
+    seo_cmd.add_argument("--keywords", default="", help="Extra comma-separated keywords (primary first)")
+    seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
+                         help="Fill empty title/tags and replace the caption on this queued job")
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if os.name == "posix":
@@ -73,7 +118,57 @@ def main(argv: list[str] | None = None) -> int:
             # json's default escaping also prevents control characters from acting on the terminal.
             print(json.dumps(q.status(), indent=2))
             return 0
+        if args.command == "niche":
+            if args.interests:
+                proposal = choose_niche(_answers_from_args(args), cfg)
+                if args.save:
+                    save_niche(q, proposal)
+            else:
+                proposal = load_niche(q)
+                if proposal is None:
+                    parser.error("No stored niche; run social-pilot onboard or niche --interests ...")
+            print(json.dumps(proposal_dict(proposal), ensure_ascii=False, indent=2))
+            return 0
+        if args.command == "brandkit":
+            kit = rebuild_brand_kit(q, cfg, args.brand_hint)
+            if kit is None:
+                parser.error("No stored niche; run social-pilot onboard first")
+            print(f"Brand kit written under {cfg.home / 'brand'}")
+            return 0
+        if args.command == "setup":
+            if args.setup_command == "list":
+                for row in checklist(q):
+                    mark = "x" if row["done"] else " "
+                    print(f"[{mark}] {row['platform']} {row['step_index']}. {row['title_ar']}\n    {row['title_en']}")
+            elif args.setup_command == "done":
+                if not mark_done(q, args.platform, args.step):
+                    parser.error("Unknown step or already done")
+                print("Marked done.")
+            else:
+                print(f"Reset {reset_platform(q, args.platform)} step(s).")
+            return 0
+        if args.command == "seo":
+            platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
+            keywords = [k.strip() for k in args.keywords.split(",") if k.strip()]
+            result = optimize(args.topic, platforms, cfg, niche=load_niche(q), extra_keywords=keywords)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            if args.apply is not None:
+                per_job = result.get("youtube") or next(iter(result.values()))
+                if not apply_to_job(q, args.apply, per_job):
+                    parser.error("Job is not queued; only queued jobs can be edited")
+                print(f"Applied to queued job {args.apply}.")
+            return 0
         with FileLock(cfg.home / "operator.lock", timeout=0):
+            if args.command == "onboard":
+                if not args.skip_auth:
+                    authorize(cfg)
+                    print("Gmail authorization saved locally.")
+                result = onboard(q, cfg, _answers_from_args(args), args.brand_hint)
+                print(json.dumps(proposal_dict(result.proposal), ensure_ascii=False, indent=2))
+                print(f"\nBrand kit: {result.kit_paths[1]}")
+                print("Setup progress:", json.dumps(result.setup_progress))
+                print("Next: social-pilot setup list")
+                return 0
             if args.command == "auth":
                 authorize(cfg)
                 print("Gmail authorization saved locally.")

@@ -6,6 +6,9 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlparse
+
+LLM_PROVIDERS = {"none", "openai-compatible"}
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,11 @@ class Settings:
     youtube: str = ""
     facebook: str = ""
     tiktok: str = ""
+    llm_provider: str = "none"
+    llm_api_key: str = ""
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout: int = 30
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -45,9 +53,24 @@ class Settings:
             youtube=os.environ.get("SOCIAL_PILOT_YOUTUBE_CHANNEL_ID", "").strip(),
             facebook=os.environ.get("SOCIAL_PILOT_FACEBOOK_ASSET_ID", "").strip(),
             tiktok=os.environ.get("SOCIAL_PILOT_TIKTOK_ACCOUNT", "").strip(),
+            llm_provider=os.environ.get("SOCIAL_PILOT_LLM_PROVIDER", "none").strip().lower(),
+            llm_api_key=os.environ.get("SOCIAL_PILOT_LLM_API_KEY", "").strip(),
+            llm_base_url=os.environ.get("SOCIAL_PILOT_LLM_BASE_URL", "https://api.openai.com/v1").strip(),
+            llm_model=os.environ.get("SOCIAL_PILOT_LLM_MODEL", "gpt-4o-mini").strip(),
+            llm_timeout=int(os.environ.get("SOCIAL_PILOT_LLM_TIMEOUT", "30")),
         )
         if settings.youtube and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube):
             raise ValueError("Invalid configured YouTube channel ID")
         if settings.facebook and not re.fullmatch(r"[0-9]{1,32}", settings.facebook):
             raise ValueError("Invalid configured Facebook asset ID")
+        if settings.llm_provider not in LLM_PROVIDERS:
+            raise ValueError(f"SOCIAL_PILOT_LLM_PROVIDER must be one of: {', '.join(sorted(LLM_PROVIDERS))}")
+        if settings.llm_provider == "openai-compatible":
+            if not settings.llm_api_key:
+                raise ValueError("SOCIAL_PILOT_LLM_API_KEY is required for the openai-compatible provider")
+            host = urlparse(settings.llm_base_url)
+            if host.scheme != "https" and host.hostname not in {"127.0.0.1", "localhost", "::1"}:
+                raise ValueError("SOCIAL_PILOT_LLM_BASE_URL must be HTTPS (plain HTTP is allowed only for localhost)")
+            if not 1 <= settings.llm_timeout <= 120:
+                raise ValueError("SOCIAL_PILOT_LLM_TIMEOUT must be 1-120 seconds")
         return settings

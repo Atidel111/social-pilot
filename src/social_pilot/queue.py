@@ -15,6 +15,13 @@ CREATE TABLE IF NOT EXISTS jobs (
     state TEXT NOT NULL DEFAULT 'queued', result TEXT, live INTEGER NOT NULL, target TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS jobs_state ON jobs(state, id);
+CREATE TABLE IF NOT EXISTS profile (
+    key TEXT PRIMARY KEY, value TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS setup_steps (
+    platform TEXT NOT NULL, step_index INTEGER NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0, done_at TEXT, PRIMARY KEY(platform, step_index)
+);
 """
 
 
@@ -73,6 +80,16 @@ class Queue:
         with self.connect() as db:
             return bool(db.execute("UPDATE jobs SET state='dismissed' WHERE id=? AND state IN ('running','review')",
                                    (job_id,)).rowcount)
+
+    def set_profile(self, key: str, value: str) -> None:
+        with self.connect() as db:
+            db.execute("INSERT INTO profile(key,value) VALUES(?,?) "
+                       "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def get_profile(self, key: str) -> str | None:
+        with self.connect() as db:
+            row = db.execute("SELECT value FROM profile WHERE key=?", (key,)).fetchone()
+        return None if row is None else row["value"]
 
     def status(self) -> dict:
         with self.connect() as db:

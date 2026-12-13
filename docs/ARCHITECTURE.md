@@ -1,4 +1,22 @@
-# Social Pilot 0.1: architecture
+# Social Pilot architecture
+
+## 0.2 growth layer
+
+```text
+onboard -> Gmail OAuth (same desktop consent as 0.1)
+  -> niche advisor (heuristic catalog | operator-configured OpenAI-compatible provider)
+  -> brand kit (deterministic names/handles/bios/keywords per platform -> brand/brand-kit.{md,json})
+  -> guided setup checklist (SQLite setup_steps; manual account creation stays manual)
+seo "topic" -> per-platform metadata clamped to the engine's limits -> optional apply to a queued job
+```
+
+- The niche advisor (`niche.py`) scores a built-in bilingual catalog from the operator's answers. With `SOCIAL_PILOT_LLM_PROVIDER=openai-compatible`, a minimal urllib client (`llm.py`) asks the configured endpoint for one JSON object instead; any failure falls back to the scorer, and `source`/`llm_error` on the proposal record which answered. Provider answers are validated and clipped before use.
+- The brand kit (`brand.py`) is deterministic: handle candidates come from the brand hint and niche keywords and are checked against each platform's documented character rules. Availability on the platform cannot be checked offline; the setup checklist asks the operator to confirm each handle during account creation.
+- The setup checklist (`setup_guide.py`) stores bilingual per-platform steps in the `setup_steps` table, including `pin:` steps that point at the exact `.env` value each platform needs for live publishing. Account creation itself is deliberately not automated: platforms require human verification and ban automated sign-ups.
+- The SEO optimizer (`seo.py`) puts the primary keyword first, clips titles and captions to the publishing engine's own limits (`LIMITS` in `social_publish_mcp.runner`), fits YouTube tags into the 500-character budget and caps hashtags per platform. `--apply` edits only jobs still in `queued` state and never replaces an existing title. Optimization improves search metadata; it does not guarantee ranking.
+- The operator profile (`profile` table) stores the niche proposal, the onboarding answers and the onboarding timestamp. All growth data stays under the data directory.
+
+## 0.1 queue and intake
 
 ```text
 Gmail REST (sent, self-addressed commands only)

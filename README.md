@@ -2,7 +2,26 @@
 
 [العربية](README.ar.md) · [Architecture](docs/ARCHITECTURE.md)
 
-Turn an email you send to yourself into a validated social-video queue. Social Pilot runs on a machine you control. It uses the official Gmail API for intake and reuses [Social Publish MCP](https://github.com/Atidel111/social-publish-mcp) for validation and optional YouTube, Facebook and TikTok publishing. No AI model, third-party Gmail gateway, or public listener is needed. Google still hosts your Gmail, and the social platforms still require an authenticated Chrome session.
+Turn an email you send to yourself into a validated social-video queue. Social Pilot runs on a machine you control. It uses the official Gmail API for intake and reuses [Social Publish MCP](https://github.com/Atidel111/social-publish-mcp) for validation and optional YouTube, Facebook and TikTok publishing. No third-party Gmail gateway or public listener is needed. Google still hosts your Gmail, and the social platforms still require an authenticated Chrome session.
+
+Version 0.2 adds the growth layer: one onboarding command signs in with Gmail, proposes a niche and audience, generates a per-platform brand kit, and walks you through creating each account once. An SEO optimizer drafts search metadata for every video.
+
+**Honest limits.** No tool can create your YouTube, TikTok, Instagram or Facebook accounts for you: every platform requires human verification and bans automated sign-ups. Social Pilot organizes that one-time manual setup instead, then takes over validation, scheduling and publishing. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
+
+## Onboarding and growth (0.2)
+
+1. Finish the Gmail credential steps in *Start in validation mode* below, then run:
+
+   ```sh
+   uv run social-pilot onboard --interests "AI tools and tech explainers" --languages ar --region MENA --brand-hint Atidel
+   ```
+
+   This authorizes Gmail (once), proposes a niche with its rationale, writes `brand/brand-kit.md` and `brand-kit.json` under the data folder, and initializes the setup checklist. `--skip-auth` reuses an existing authorization.
+2. Run `uv run social-pilot setup list` and work through the bilingual per-platform steps once (about 15 minutes): create each channel or page with the names, handles and bios from your brand kit, then copy the verified IDs into `.env`. Mark progress with `uv run social-pilot setup done youtube 1`.
+3. Draft search metadata for each video before mailing your batch: `uv run social-pilot seo "best 5 AI tools for students" --platforms youtube,tiktok`. Add `--apply JOB_ID` to fill an already-queued job's empty title and tags and replace its caption; only queued jobs can be edited.
+4. `uv run social-pilot niche` shows the stored proposal; `niche --interests "..." --save` replaces it; `brandkit` regenerates the kit.
+
+The niche advisor and SEO optimizer use the built-in rule-based catalog unless you set `SOCIAL_PILOT_LLM_PROVIDER=openai-compatible` with your own API key (see `.env.example`). On any provider failure the deterministic rules take over, and the result's `source` field says which answered.
 
 ## Start in validation mode
 
