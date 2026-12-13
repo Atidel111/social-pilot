@@ -35,9 +35,10 @@ def load_niche(q: Queue) -> NicheProposal | None:
         return None
 
 
-def onboard(q: Queue, cfg: Settings, answers: NicheAnswers, brand_hint: str = "") -> OnboardingResult:
+def onboard(q: Queue, cfg: Settings, answers: NicheAnswers, brand_hint: str = "", *,
+            proposal: NicheProposal | None = None) -> OnboardingResult:
     """Niche selection + brand kit + fresh setup checklist. Gmail auth is the CLI's step."""
-    proposal = choose_niche(answers, cfg)
+    proposal = proposal if proposal is not None else choose_niche(answers, cfg)
     save_niche(q, proposal)
     q.set_profile("answers", json.dumps({
         "interests": answers.interests, "languages": list(answers.languages),

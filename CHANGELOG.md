@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Added `social-pilot web`, a bilingual single-owner dashboard bound to loopback, with Google OAuth, local SQLite settings, Start pipeline, artwork downloads and editable setup checkmarks.
+- Dashboard displays the existing queue, results and receipts. Live publishing remains separate. YouTube either applies an exact pre-approved plan or presents a preview for approval. No new account or platform automation was added.
+- Added screenshot-based English and Arabic setup guides and mock-backed route tests.
+
 ## 0.5.0
 
 - Added opt-in `youtube-setup --unattended`: apply one explicitly pre-approved description, keyword and optional banner plan to the pinned channel using YouTube Data API, without prompts during the run. Rejected stale plans and uncertain attempts do not write or replay, respectively.

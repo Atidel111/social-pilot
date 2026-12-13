@@ -82,7 +82,7 @@ Only the explicit `youtube-setup --unattended` command with zero-touch enabled c
 that approval. The fingerprint binds the Gmail owner, exact YouTube channel, current
 branding, requested description/keywords and optional banner SHA-256. The uploader
 uses the same verified bytes in memory to avoid a file change after the hash check.
-The CLI operator lock serializes attempts. SQLite records the approved plan as
+The shared setup lock serializes CLI and dashboard attempts. SQLite records the approved plan as
 uncertain before calling the API, records confirmation after read-back, and blocks
 replays of that plan. Normal preview and interactive apply remain separate.
 
@@ -91,3 +91,22 @@ require clear, prior express consent for writes. The [YouTube Terms of Service](
 restrict automated access. Community GitHub tools inspected cover video upload and draft UI,
 not a supported Studio channel-profile workflow; none was copied or made a dependency.
 Name, handle and avatar changes use the bilingual manual checklist and are not sent to the bridge.
+
+## Local dashboard (0.6)
+
+Flask renders server-side pages and Waitress listens on the literal IPv4 loopback
+address. The exact host and port, CSRF tokens, Google OAuth state and PKCE, owner
+matching via Gmail's profile API, and no-store responses are enforced. The local
+server is not a multi-user service. A session holds no Gmail or YouTube token.
+Both clients read the locally stored Gmail authorization; the dashboard uses a
+Web application OAuth client with an exact callback and the CLI uses a desktop
+client. The data directory is pinned to the dashboard owner once initialized.
+
+The worker has its own lock so it can poll and publish while setup runs. A setup
+lock shared with the CLI prevents overlapping auth, setup and YouTube writes. A
+single background setup thread runs the existing advisor, kit, artwork and
+YouTube modules, storing progress in SQLite. A restart reports an interrupted
+run without replaying it. Generated assets are downloadable after success; the
+inline banner shown for approval is served only if its digest still matches the
+preview. The application uses the existing unattended YouTube guard for both
+operator-side preapproval and one-time dashboard approval of an exact preview.

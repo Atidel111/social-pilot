@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="{{ lang }}" dir="{{ 'rtl' if lang == 'ar' else 'ltr' }}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Social Pilot{% endblock %}</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='dashboard.css') }}">
+{% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#main">{{ t('Skip to content', 'انتقل إلى المحتوى') }}</a>
+<header class="top"><div class="shell top-inner">
+  <a class="wordmark" href="{{ url_for('home') }}"><span class="logo" aria-hidden="true">S</span><b>Social Pilot</b></a>
+  <nav aria-label="{{ t('Main navigation', 'القائمة الرئيسية') }}">
+  {% if signed_in %}
+    <a href="{{ url_for('dashboard') }}" {% if page != 'settings' %}aria-current="page"{% endif %}>{{ t('Dashboard', 'لوحة التحكم') }}</a>
+    <a href="{{ url_for('settings') }}" {% if page == 'settings' %}aria-current="page"{% endif %}>{{ t('Settings', 'الإعدادات') }}</a>
+  {% endif %}
+  <form method="post" action="{{ url_for('locale') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="page" value="{{ page|default('') }}">
+    <button name="lang" value="{{ 'en' if lang == 'ar' else 'ar' }}" lang="{{ 'en' if lang == 'ar' else 'ar' }}" class="ghost">{{ t('العربية', 'English') }}</button>
+  </form>
+  </nav>
+</div></header>
+{% set notices = {
+  'saved': t('Settings saved.', 'تم حفظ الإعدادات.'),
+  'busy': t('Setup is already running. Wait for it to finish, then try again.', 'الإعداد قيد التشغيل. انتظر انتهاءه ثم أعد المحاولة.'),
+  'invalid': t('Check your niche, field lengths, birth date and weekly hours.', 'راجع المجال وطول الحقول وتاريخ الميلاد وعدد الساعات الأسبوعية.'),
+  'choose': t('Save a niche or interests before pressing Start.', 'احفظ مجالاً أو اهتمامات قبل الضغط على بدء.'),
+  'oauth_error': t('Google sign-in failed. Check the configured owner, OAuth files, callback address and consent.', 'تعذّر تسجيل الدخول عبر Google. تحقّق من حساب المالك وملفات التفويض وعنوان العودة والموافقة.'),
+  'channel_error': t('YouTube could not confirm the operation. Check consent and channel settings.', 'تعذّر تأكيد العملية في YouTube. راجع الموافقة وإعدادات القناة.'),
+  'review_required': t('No write was made from that preview. Check the latest channel status before retrying.', 'لم يُطبّق شيء من هذه المعاينة. راجع آخر حالة للقناة قبل إعادة المحاولة.')
+} %}
+<main id="main" class="shell">
+  {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ notices.get(message, '') }}</p>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="shell foot"><span>Social Pilot <bdi>v{{ version }}</bdi></span>{% if signed_in %}<form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">{{ t('Sign out', 'تسجيل الخروج') }}</button></form>{% endif %}</footer>
+</body>
+</html>

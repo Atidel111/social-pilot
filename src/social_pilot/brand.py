@@ -62,6 +62,8 @@ class BrandKit:
     niche_key: str
     created: str
     platforms: dict[str, PlatformKit]
+    audience_en: str = ""
+    audience_ar: str = ""
 
 
 def _slug(text: str) -> str:
@@ -127,12 +129,14 @@ def build_brand_kit(niche: NicheProposal, brand_hint: str = "", style: str = "ed
             description=description,
             keywords=keywords,
         )
-    return BrandKit(niche.niche_key, datetime.now(timezone.utc).isoformat(timespec="seconds"), platforms)
+    return BrandKit(niche.niche_key, datetime.now(timezone.utc).isoformat(timespec="seconds"), platforms,
+                    niche.audience_en, niche.audience_ar)
 
 
 def kit_dict(kit: BrandKit) -> dict:
     return {
         "niche_key": kit.niche_key, "created": kit.created,
+        "audience": {"en": kit.audience_en, "ar": kit.audience_ar},
         "platforms": {name: vars(kit.platforms[name]) | {"keywords": list(kit.platforms[name].keywords)}
                       for name in PLATFORMS},
     }
@@ -140,6 +144,7 @@ def kit_dict(kit: BrandKit) -> dict:
 
 def kit_markdown(kit: BrandKit) -> str:
     lines = [f"# Brand kit / الهوية — {kit.niche_key} ({kit.created})", ""]
+    lines += [f"- Intended audience / الجمهور المستهدف: {kit.audience_en} / {kit.audience_ar}", ""]
     for name in PLATFORMS:
         p = kit.platforms[name]
         lines += [f"## {name}", f"- Display name / الاسم: {p.display_name}"]

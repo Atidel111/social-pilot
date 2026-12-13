@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block content %}
+<section class="login-grid">
+ <div class="login-intro">
+  <p class="eyebrow">{{ t('PRIVATE CREATOR WORKSPACE', 'مساحة عمل خاصة لصنّاع المحتوى') }}</p>
+  <h1>{{ t('Your channels, one workspace.', 'قنواتك في مكان واحد.') }}</h1>
+  <p class="lead">{{ t('Build your brand, set up the accounts you own, and follow your publishing queue from a dashboard on your machine.', 'جهّز هويتك وحساباتك، وتابع طابور النشر من لوحة تعمل على جهازك.') }}</p>
+ </div>
+ <section class="card login-card" aria-labelledby="google-title">
+  <p class="eyebrow">01 / {{ t('CONNECT', 'الربط') }}</p>
+  <h2 id="google-title">{{ t('Sign in with Google', 'سجّل الدخول عبر Google') }}</h2>
+  <p>{{ t('Only the Gmail owner configured on this machine can sign in.', 'يمكن فقط لمالك Gmail المحدّد في إعدادات هذا الجهاز تسجيل الدخول.') }}</p>
+  {% if credentials %}<form method="post" action="{{ url_for('connect') }}" class="buttons">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="primary">{{ t('Continue with Google', 'متابعة عبر Google') }}</button>
+  </form>{% else %}
+   <p class="notice">{{ t('Add the Google Web OAuth client as web-credentials.json to continue.', 'أضف ملف عميل Google OAuth للويب باسم web-credentials.json للمتابعة.') }}</p>
+  {% endif %}
+  <p class="small">{{ t('Your access token stays on this machine. No social account is created for you.', 'يبقى رمز الوصول على هذا الجهاز. لا تُنشئ المنصة أي حساب اجتماعي نيابة عنك.') }}</p>
+ </section>
+</section>
+{% endblock %}

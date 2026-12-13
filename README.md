@@ -8,6 +8,10 @@ Version 0.2 adds the growth layer: one onboarding command signs in with Gmail, p
 
 **Limits.** Create channels and accounts on their platforms. Social Pilot does not automate signup, verification or renaming. It can apply a YouTube description, keywords and banner image to an existing channel through the official API; the profile picture and channel name still change in YouTube Studio. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
 
+## Web dashboard (0.6)
+
+Run `uv run social-pilot web` and open `http://127.0.0.1:7860` on the same machine. Sign in with the configured Gmail owner, choose a niche and audience, then select **Start** to build the brand kit, artwork and setup checklist. The dashboard also displays the worker queue and receipts. See the [dashboard setup guide and screenshots](docs/DASHBOARD.md) for Google OAuth, optional YouTube approval, and setup limits.
+
 ## Onboarding and growth (0.2)
 
 1. Finish the Gmail credential steps in *Start in validation mode* below, then run:

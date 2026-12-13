@@ -182,9 +182,17 @@ def heuristic_pick(answers: NicheAnswers) -> NicheProposal:
         reasons = ["no strong interest match; general tech explainers are the safest start for an Arabic tech brand"]
         best = CATALOG[1] if "ar" in answers.languages else CATALOG[2]
         reasons += [r for r in _score(best, answers, tokens)[1] if not r.startswith("interests match")]
+    return catalog_proposal(best.key, tuple(reasons))
+
+
+def catalog_proposal(key: str, reasons: tuple[str, ...] = ()) -> NicheProposal:
+    """Reuse the advisor's bilingual brand inputs when the operator picks a catalog niche."""
+    best = next((item for item in CATALOG if item.key == key), None)
+    if best is None:
+        raise ValueError("Unknown niche")
     return NicheProposal(
         best.key, best.name_en, best.name_ar, best.audience_en, best.audience_ar,
-        best.pillars, best.keywords_en, best.keywords_ar, tuple(reasons), "heuristic",
+        best.pillars, best.keywords_en, best.keywords_ar, reasons, "heuristic" if reasons else "catalog",
     )
 
 

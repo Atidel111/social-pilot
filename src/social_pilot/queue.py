@@ -91,9 +91,11 @@ class Queue:
             row = db.execute("SELECT value FROM profile WHERE key=?", (key,)).fetchone()
         return None if row is None else row["value"]
 
-    def status(self) -> dict:
+    def status(self, *, job_labels: bool = False) -> dict:
         with self.connect() as db:
             counts = dict(db.execute("SELECT state,count(*) FROM jobs GROUP BY state").fetchall())
-            rows = db.execute("SELECT id,source_key,state,target,result FROM jobs ORDER BY id DESC LIMIT 30")
+            labels = ",json_extract(payload,'$.platform') AS platform,json_extract(payload,'$.title') AS title"
+            rows = db.execute("SELECT id,source_key,state,target,result" + (labels if job_labels else "")
+                              + " FROM jobs ORDER BY id DESC LIMIT 30")
             inbox = db.execute("SELECT * FROM inbox WHERE state!='ignored' ORDER BY rowid DESC LIMIT 20")
             return {"counts": counts, "jobs": [dict(row) for row in rows], "inbox": [dict(row) for row in inbox]}

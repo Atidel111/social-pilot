@@ -69,11 +69,15 @@ def checklist(q: Queue) -> list[dict]:
 
 
 def mark_done(q: Queue, platform: str, step_index: int) -> bool:
+    return set_step(q, platform, step_index, True)
+
+
+def set_step(q: Queue, platform: str, step_index: int, done: bool) -> bool:
     ensure_steps(q)
     with q.connect() as db:
         return bool(db.execute(
-            "UPDATE setup_steps SET done=1, done_at=CURRENT_TIMESTAMP "
-            "WHERE platform=? AND step_index=? AND done=0", (platform, step_index)).rowcount)
+            "UPDATE setup_steps SET done=?, done_at=CASE WHEN ? THEN CURRENT_TIMESTAMP END "
+            "WHERE platform=? AND step_index=? AND done<>?", (done, done, platform, step_index, done)).rowcount)
 
 
 def reset_platform(q: Queue, platform: str) -> int:

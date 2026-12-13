@@ -34,12 +34,20 @@ def scopes(cfg: Settings) -> list[str]:
     return out
 
 
+def requested_scopes(cfg: Settings) -> list[str]:
+    return scopes(cfg) + ([YOUTUBE_SCOPE] if cfg.youtube_setup else [])
+
+
 def authorize(cfg: Settings) -> None:
     cfg.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    requested = scopes(cfg) + ([YOUTUBE_SCOPE] if cfg.youtube_setup else [])
-    flow = InstalledAppFlow.from_client_secrets_file(str(cfg.home / "credentials.json"), requested,
+    flow = InstalledAppFlow.from_client_secrets_file(str(cfg.home / "credentials.json"), requested_scopes(cfg),
                                                      autogenerate_code_verifier=True)
     creds = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=300, prompt="consent")
+    save_authorization(cfg, creds)
+
+
+def save_authorization(cfg: Settings, creds: Credentials) -> None:
+    requested = requested_scopes(cfg)
     if creds.granted_scopes is not None and not set(requested).issubset(creds.granted_scopes):
         raise ValueError("Consent did not grant all requested scopes")
     with GmailSource(cfg, creds):  # confirm the account before replacing any saved token

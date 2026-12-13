@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% block title %}{{ t('Settings', 'الإعدادات') }} | Social Pilot{% endblock %}
+{% block content %}
+<p class="eyebrow">02 / {{ t('WORKSPACE SETTINGS', 'إعدادات مساحة العمل') }}</p>
+<h1>{{ t('Set up your brand', 'جهّز هويتك') }}</h1>
+<p class="lead">{{ t('Pick who you want to reach and how your brand should look.', 'حدّد جمهورك وكيف تريد أن تظهر هويتك.') }}</p>
+<form method="post" class="settings-form">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="card">
+ <h2>{{ t('Niche and audience', 'المجال والجمهور') }}</h2>
+ <div class="fields">
+ <label>{{ t('Niche', 'المجال') }}<select name="niche">
+  <option value="">{{ t('Recommend from my interests', 'اقترح مجالاً من اهتماماتي') }}</option>
+  {% for entry in catalog %}<option value="{{ entry.key }}" {% if values.niche == entry.key %}selected{% endif %}>{{ t(entry.name_en, entry.name_ar) }}</option>{% endfor %}
+ </select></label>
+ <label>{{ t('Audience (optional)', 'الجمهور (اختياري)') }}<input name="audience" maxlength="160" value="{{ values.audience }}" placeholder="{{ t('e.g. university students learning on a budget', 'مثال: طلاب جامعيون بميزانية محدودة') }}" dir="auto"></label>
+ <label class="wide">{{ t('Interests (required for recommendations)', 'الاهتمامات (مطلوبة للاقتراحات)') }}<input name="interests" maxlength="250" value="{{ values.interests }}" placeholder="{{ t('e.g. programming, Python, tutorials', 'مثال: البرمجة، بايثون، الشروحات') }}" dir="auto"></label>
+ <label>{{ t('Content language', 'لغة المحتوى') }}<select name="language">
+  {% for code,label in [('ar',t('Arabic','العربية')),('en',t('English','الإنجليزية')),('both',t('Arabic and English','العربية والإنجليزية'))] %}<option value="{{ code }}" {% if values.language == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+ </select></label>
+ <label>{{ t('Content style', 'أسلوب المحتوى') }}<select name="style">
+  {% for code,label in [('educational',t('Educational','تعليمي')),('entertainment',t('Entertainment','ترفيهي')),('reviews',t('Reviews','مراجعات'))] %}<option value="{{ code }}" {% if values.style == code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+ </select></label>
+ <label>{{ t('Hours per week', 'ساعات العمل أسبوعياً') }}<input type="number" name="hours" min="1" max="168" value="{{ values.hours }}" required></label>
+ </div>
+</section>
+<section class="card">
+ <h2>{{ t('Profile and public brand', 'الملف الشخصي والهوية العامة') }}</h2>
+ <p>{{ t('Name and birth date stay in this local profile. The advisor may use your region. Only the separate public brand field names your channel.', 'الاسم وتاريخ الميلاد يبقيان في ملفك المحلي. قد يستخدم مستشار المجال منطقتك. اسم الهوية العامة هو الحقل الذي يحدّد اسم القناة.') }}</p>
+ <div class="fields">
+ <label>{{ t('Name (optional)', 'الاسم واللقب (اختياري)') }}<input name="name" maxlength="80" value="{{ values.name }}" autocomplete="name" dir="auto"></label>
+ <label>{{ t('Region (optional)', 'المنطقة (اختياري)') }}<input name="location" maxlength="80" value="{{ values.location }}" placeholder="{{ t('Country or region only', 'الدولة أو المنطقة فقط') }}" dir="auto"></label>
+ <label>{{ t('Birth date (optional)', 'تاريخ الميلاد (اختياري)') }}<input type="date" name="birthdate" min="1900-01-01" value="{{ values.birthdate }}"></label>
+ <label>{{ t('Public brand name (optional)', 'اسم الهوية العامة (اختياري)') }}<input name="brand" maxlength="50" value="{{ values.brand }}" dir="auto"></label>
+ </div>
+</section>
+<button class="primary">{{ t('Save settings', 'حفظ الإعدادات') }}</button>
+</form>
+{% endblock %}

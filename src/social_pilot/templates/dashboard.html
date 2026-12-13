@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+{% block title %}{{ t('Dashboard', 'لوحة التحكم') }} | Social Pilot{% endblock %}
+{% set working = run.state in ['brand', 'artwork', 'channel'] %}
+{% block head %}{% if working %}<meta http-equiv="refresh" content="4">{% endif %}{% endblock %}
+{% block content %}
+{% set messages = {
+ 'brand': t('Building the brand kit…', 'جارٍ إعداد ملف الهوية…'),
+ 'artwork': t('Generating the logo and banner…', 'جارٍ إنشاء الشعار والغلاف…'),
+ 'channel': t('Checking your YouTube channel…', 'جارٍ فحص قناة YouTube…'),
+ 'brand_error': t('Brand kit generation stopped. Check your settings, then try again.', 'توقّف إعداد ملف الهوية. راجع الإعدادات ثم أعد المحاولة.'),
+ 'artwork_error': t('The brand kit was written, but artwork generation failed. Check the image provider and try again.', 'تم إنشاء ملف الهوية، لكن تعذّر إنشاء الصور. راجع إعدادات مزوّد الصور ثم أعد المحاولة.'),
+ 'changed': t('Settings changed. Press Start to generate a fresh kit and artwork.', 'تغيّرت الإعدادات. اضغط بدء لإنشاء ملف هوية وصور جديدة.'),
+ 'interrupted': t('Setup stopped before it finished. If YouTube was being updated, check Studio before trying again.', 'توقّف الإعداد قبل اكتماله. إذا كان تحديث YouTube جارياً، فتحقّق من الاستوديو قبل إعادة المحاولة.'),
+ 'ready': t('Brand kit, artwork and checklist are ready.', 'ملف الهوية والصور وقائمة الإعداد جاهزة.')
+} %}
+{% set states = {
+ 'queued': t('Queued', 'في الطابور'), 'running': t('Running', 'قيد العمل'), 'review': t('Needs review', 'بحاجة إلى مراجعة'),
+ 'review_required': t('Needs review in Studio', 'بحاجة إلى مراجعة في الاستوديو'), 'validated': t('Validated only', 'تم التحقق فقط'),
+ 'invalid': t('Invalid', 'غير صالح'), 'scheduled': t('Scheduled', 'مجدول'), 'published': t('Published', 'منشور'),
+ 'dismissed': t('Dismissed', 'تم الاستبعاد'), 'accepted': t('Accepted', 'مقبول'), 'rejected': t('Rejected', 'مرفوض'),
+ 'preview': t('Preview available', 'المعاينة متاحة'), 'applied': t('Applied and verified', 'تم التطبيق والتحقق'),
+ 'already_applied': t('Already applied', 'سبق التطبيق'), 'already_current': t('Already matches', 'مطابق بالفعل'),
+ 'manual_create': t('No owned channel found', 'لم يتم العثور على قناة مملوكة'),
+ 'pinned_channel_not_found': t('Pinned channel not found', 'لم يتم العثور على القناة المحددة'),
+ 'choose_channel': t('Choose and pin your channel', 'اختر قناتك وحدّد معرّفها'),
+ 'channel_error': t('YouTube operation stopped', 'توقّفت عملية YouTube')
+} %}
+<section class="hero" aria-labelledby="title">
+  <div><p class="eyebrow">{{ t('CREATOR WORKSPACE', 'مساحة عمل لصنّاع المحتوى') }}</p>
+  <h1 id="title">{{ t('Your publishing dashboard', 'لوحة النشر') }}</h1>
+  <p class="lead">{{ t('Build the kit, check setup progress, and see what is in your publishing queue.', 'جهّز الهوية، وتابع خطوات الإعداد وحالة طابور النشر.') }}</p></div>
+  <span class="pill owner" dir="ltr">{{ owner }}</span>
+</section>
+<div class="jump" aria-label="{{ t('Dashboard sections', 'أقسام اللوحة') }}"><a href="#brand">{{ t('Brand setup','إعداد الهوية') }}</a><a href="#checklist">{{ t('Checklist','قائمة الإعداد') }}</a><a href="#queue">{{ t('Queue and reports','الطابور والتقارير') }}</a></div>
+<section class="workspace-grid" id="brand">
+ <div class="card start-card">
+  <p class="eyebrow">03 / {{ t('BRAND SETUP', 'إعداد الهوية') }}</p>
+  <h2>{{ t('Build your workspace', 'جهّز مساحة عملك') }}</h2>
+  {% if run.state %}<p role="status" class="notice">{{ messages.get(run.state, run.state) }}</p>{% else %}<p>{{ t('Start generates your brand kit and artwork and prepares the setup checklist.', 'زر بدء يُنشئ ملف الهوية والصور ويجهّز قائمة الإعداد.') }}</p>{% endif %}
+  <div class="buttons">
+   {% if choices.niche or choices.interests %}<form method="post" action="{{ url_for('start') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary" {% if working %}disabled{% endif %}>{{ t('Start', 'بدء') }}</button></form>{% endif %}
+   <a class="secondary" href="{{ url_for('settings') }}">{{ t('Edit settings', 'تعديل الإعدادات') if choices.niche or choices.interests else t('Set niche and audience', 'حدّد المجال والجمهور') }}</a>
+  </div>
+  {% if downloads %}<div class="links" aria-label="{{ t('Brand downloads', 'ملفات الهوية') }}">
+  {% for key,label in [('kit',t('Brand kit','ملف الهوية')),('logo',t('Logo','الشعار')),('banner',t('Banner','الغلاف'))] %}{% if key in downloads %}<a href="{{ url_for('download',item=key) }}">{{ label }} <span aria-hidden="true">↓</span></a>{% endif %}{% endfor %}</div>{% endif %}
+  {% if run.artwork == 'none' %}<p class="small">{{ t('Artwork uses local placeholders. Replace them or configure an image provider for original art.', 'الصور قوالب محلية. استبدلها أو اضبط مزوّد صور لإنشاء تصاميم خاصة.') }}</p>{% endif %}
+ </div>
+ <div class="card focus-card"><p class="eyebrow">{{ t('CONTENT PLAN', 'خطة المحتوى') }}</p>
+  <h2>{{ t('Niche and audience', 'المجال والجمهور') }}</h2>
+  {% if proposal and run.state != 'changed' %}<p class="topic" dir="auto">{{ t(proposal.niche_en, proposal.niche_ar) }}</p><p dir="auto">{{ t(proposal.audience_en, proposal.audience_ar) }}</p>
+  <span class="pill">{{ {'catalog':t('Your selection','اختيارك'),'heuristic':t('Built-in advisor','المستشار المحلي'),'llm':t('Configured advisor','المستشار المتصل')}.get(proposal.source, proposal.source) }}</span>
+  {% else %}<p>{{ t('Your selection or advisor recommendation will appear here after setup.', 'سيظهر اختيارك أو اقتراح المستشار هنا بعد الإعداد.') }}</p>{% endif %}
+ </div>
+</section>
+{% if yt_enabled %}
+{% set last = yt.last_write or {} %}
+<section class="card block" id="youtube">
+  <div class="section-top"><div><p class="eyebrow">YOUTUBE</p><h2>{{ t('Channel branding', 'هوية القناة') }}</h2></div>
+  {% if run.state == 'ready' %}<form method="post" action="{{ url_for('refresh_preview') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ t('Check channel / refresh preview', 'افحص القناة أو حدّث المعاينة') }}</button></form>{% endif %}</div>
+  <p>{{ t('Social Pilot can update the description, keywords and banner on a verified channel. Set the name, handle and profile picture in YouTube Studio.', 'يمكن للمنصة تحديث الوصف والكلمات المفتاحية والغلاف على قناة تم التحقق منها. عدّل الاسم والمعرّف والصورة في استوديو YouTube.') }}</p>
+  {% if last.state == 'review_required' %}<p class="notice">{{ t('A previous update was not confirmed. Check the channel in Studio. The dashboard will not send another write while this marker is unresolved.', 'لم يتم تأكيد تحديث سابق. تحقّق من القناة في الاستوديو. لن تُرسل اللوحة تحديثاً آخر ما دامت هذه الحالة قائمة.') }}</p>
+  {% elif run.youtube or preview.state %}<p class="pill">{{ states.get(preview.state or run.youtube, preview.state or run.youtube) }}</p>{% endif %}
+  {% if run.youtube == 'channel_error' %}<p class="small">{{ t('Check Google consent, the pinned channel and the current preview before trying again.', 'راجع موافقة Google ومعرّف القناة والمعاينة الحالية قبل إعادة المحاولة.') }}</p>{% endif %}
+  {% if preview.state == 'manual_create' %}<p><a href="{{ preview.create_guide }}" rel="noreferrer">{{ t('Create the channel in YouTube first', 'أنشئ القناة في YouTube أولاً') }}</a></p>{% endif %}
+  {% if preview.channels %}<ul>{% for channel in preview.channels %}<li><bdi>{{ channel.name }}</bdi> <code>{{ channel.id }}</code></li>{% endfor %}</ul>{% endif %}
+  {% if preview.changes %}
+  <p><bdi>{{ preview.current_name }}</bdi> <code>{{ preview.channel_id }}</code></p>
+  <div class="compare"><b>{{ t('Field', 'الحقل') }}</b><b>{{ t('Current', 'الحالي') }}</b><b>{{ t('Proposed', 'المقترح') }}</b>
+  {% for key, label in [('description',t('Description','الوصف')),('keywords',t('Keywords','الكلمات المفتاحية'))] %}
+    <strong>{{ label }}</strong><div dir="auto">{{ preview.changes[key]['current'] or t('Empty','فارغ') }}</div><div dir="auto">{{ preview.changes[key]['proposed'] or t('Empty','فارغ') }}</div>
+  {% endfor %}</div>
+  {% if preview.banner_sha and 'banner' in downloads %}<figure class="banner"><img src="{{ url_for('download',item='banner',inline=1,sha=preview.banner_sha) }}" alt="{{ t('Proposed YouTube channel banner', 'غلاف قناة YouTube المقترح') }}"><figcaption>{{ t('Proposed banner', 'الغلاف المقترح') }} · SHA-256 <code>{{ preview.banner_sha }}</code></figcaption></figure>{% endif %}
+  {% if preview.note %}<p class="small">{{ t('On update, YouTube defaults an unset channel language to English. To keep another language, set it in Studio before previewing again.', 'عند التحديث، يعتمد YouTube الإنجليزية إذا لم تُحدّد لغة للقناة. اضبط اللغة في الاستوديو ثم أعد المعاينة إن أردت لغة أخرى.') }}</p>{% endif %}
+  {% if preview.pin_required or preview.state in ['choose_channel', 'pinned_channel_not_found'] %}<p>{{ t('Set the exact channel ID in SOCIAL_PILOT_YOUTUBE_CHANNEL_ID and restart the dashboard before approving.', 'اضبط معرّف القناة في SOCIAL_PILOT_YOUTUBE_CHANNEL_ID وأعد تشغيل اللوحة قبل الموافقة.') }}</p>
+  {% elif preview.state == 'preview' and last.state != 'review_required' and not working %}<form method="post" action="{{ url_for('approve') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="preview" value="{{ preview.preview_id }}"><button class="primary">{{ t('Approve and apply this preview', 'وافق على هذه المعاينة وطبّقها') }}</button></form>{% endif %}
+  {% endif %}
+  {% if last.state and last.checked_at %}<p class="small">{{ t('Last recorded write:', 'آخر تحديث محفوظ:') }} {{ states.get(last.state, last.state) }} · <bdi>{{ last.checked_at }}</bdi></p>{% endif %}
+</section>
+{% endif %}
+<section id="checklist" class="block">
+ <div class="section-top"><div><p class="eyebrow">04 / {{ t('ACCOUNT SETUP', 'إعداد الحسابات') }}</p><h2>{{ t('Setup checklist', 'قائمة الإعداد') }}</h2></div></div>
+ <p>{{ t('Create each account yourself. Tick each step when it is done. A tick does not by itself verify an account.', 'أنشئ كل حساب بنفسك، ثم علّم الخطوات المكتملة. علامة الصح لا تعني التحقق من الحساب.') }}</p>
+ <div class="checklist-grid">{% for platform,title in [('youtube','YouTube'),('tiktok','TikTok'),('instagram','Instagram'),('facebook','Facebook')] %}
+  {% set rows = steps|selectattr('platform','equalto',platform)|list %}
+  <details class="card" id="check-{{ platform }}" {% if platform == 'youtube' %}open{% endif %}>
+   <summary><b>{{ title }}</b><span class="pill">{{ rows|selectattr('done')|list|length }}/{{ rows|length }}</span></summary>
+   <ol class="steps">{% for row in rows %}<li>
+    <form method="post" action="{{ url_for('toggle_step',platform=platform,index=row.step_index) }}">
+     <input type="hidden" name="csrf" value="{{ csrf }}">
+     <button type="submit" class="check" role="checkbox" aria-checked="{{ 'true' if row.done else 'false' }}" aria-labelledby="step-{{ platform }}-{{ row.step_index }}" name="done" value="{{ '0' if row.done else '1' }}" {% if working %}disabled{% endif %}>{{ '✓' if row.done else '' }}</button>
+    </form><span id="step-{{ platform }}-{{ row.step_index }}">{{ t(row.title_en, row.title_ar) }}</span>
+   </li>{% endfor %}</ol>
+  </details>
+ {% endfor %}</div>
+</section>
+<section id="queue" class="block">
+ <div class="section-top"><div><p class="eyebrow">05 / {{ t('PUBLISHING STATUS', 'حالة النشر') }}</p><h2>{{ t('Queue and reports', 'الطابور والتقارير') }}</h2></div><a class="secondary" href="{{ url_for('dashboard',_anchor='queue') }}">{{ t('Refresh', 'تحديث') }}</a></div>
+ <p>{{ t('This dashboard reads local worker records. Run social-pilot run separately to poll Gmail and process the queue.', 'تعرض اللوحة سجلات التشغيل المحلية. شغّل social-pilot run في نافذة منفصلة لفحص Gmail ومعالجة الطابور.') }}</p>
+ <div class="status-grid">
+  <section class="card"><h3>{{ t('Publishing jobs', 'مهام النشر') }}</h3>
+  {% if status.jobs %}<div class="links">{% for state, count in status.counts.items() %}<span class="pill">{{ states.get(state,state) }} · {{ count }}</span>{% endfor %}</div>
+   <ul class="records">{% for job in status.jobs %}<li><div><b>#{{ job.id }}</b> <bdi>{{ job.title or job.platform or t('Untitled job','مهمة بلا عنوان') }}</bdi><span class="pill">{{ states.get(job.state,job.state) }}</span></div>
+     <p class="small"><bdi>{{ job.platform or '' }}</bdi>{% if job.target %} · <bdi>{{ job.target }}</bdi>{% endif %}</p>
+     {% if job.result %}<details><summary>{{ t('Saved result','النتيجة المحفوظة') }}</summary><pre dir="ltr">{{ job.result }}</pre></details>{% endif %}
+   </li>{% endfor %}</ul>
+  {% else %}<p>{{ t('No jobs yet. New Gmail batches will appear here when processed.', 'لا توجد مهام بعد. تظهر دفعات Gmail هنا بعد معالجتها.') }}</p>{% endif %}
+  </section>
+  <section class="card"><h3>{{ t('Gmail intake reports', 'تقارير استقبال Gmail') }}</h3>
+  {% if status.inbox %}<ul class="records">{% for row in status.inbox %}<li><div><code>{{ row.source_key[:12] }}</code><span class="pill">{{ states.get(row.state,row.state) }}</span></div><p dir="auto">{{ row.detail }}</p><time class="small" dir="ltr">{{ row.created }} UTC</time></li>{% endfor %}</ul>
+  {% else %}<p>{{ t('No intake reports yet.', 'لا توجد تقارير استقبال بعد.') }}</p>{% endif %}
+  </section>
+ </div>
+</section>
+{% endblock %}

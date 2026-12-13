@@ -73,6 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     subs = parser.add_subparsers(required=True, dest="command")
     for name in ("auth", "poll", "publish", "run", "status"):
         subs.add_parser(name)
+    web = subs.add_parser("web", help="Open the private, local web dashboard")
+    web.add_argument("--port", type=int, default=7860)
     dismiss = subs.add_parser("dismiss", help="Resolve a stopped or uncertain job without retrying it")
     dismiss.add_argument("id", type=int)
     dismiss.add_argument("--checked-platform", required=True, action="store_true")
@@ -121,6 +123,10 @@ def main(argv: list[str] | None = None) -> int:
         os.umask(0o077)
     try:
         cfg = Settings.from_env()
+        if args.command == "web":
+            from .web import serve_dashboard
+
+            return serve_dashboard(cfg, args.port)
         q = Queue(cfg.home)
         if args.command == "status":
             # json's default escaping also prevents control characters from acting on the terminal.
@@ -138,7 +144,8 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(proposal_dict(proposal), ensure_ascii=False, indent=2))
             return 0
         if args.command == "brandkit":
-            kit = rebuild_brand_kit(q, cfg, args.brand_hint)
+            with FileLock(cfg.home / "setup.lock", timeout=0):
+                kit = rebuild_brand_kit(q, cfg, args.brand_hint)
             if kit is None:
                 parser.error("No stored niche; run social-pilot onboard first")
             print(f"Brand kit written under {cfg.home / 'brand'}")
@@ -169,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "youtube-setup" and args.status:
             print(json.dumps(setup_status(q, cfg), indent=2))
             return 0
-        with FileLock(cfg.home / "operator.lock", timeout=0):
+        lock = "setup.lock" if args.command in {"auth", "onboard", "brandassets", "youtube-setup"} else "operator.lock"
+        with FileLock(cfg.home / lock, timeout=0):
             if args.command == "brandassets":
                 manifest = generate_assets(cfg)
                 print(json.dumps(manifest, ensure_ascii=False, indent=2))
