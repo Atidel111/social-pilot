@@ -19,6 +19,8 @@ from googleapiclient.errors import HttpError
 from .config import Settings
 from .mail_source import Attachment, BadCommand
 
+YOUTUBE_SCOPE = "https://www.googleapis.com/auth/youtube"
+
 MAX_BYTES = 20 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
 COMMAND = re.compile(r"\[pilot\](?:\s|$)", re.IGNORECASE)
@@ -34,9 +36,12 @@ def scopes(cfg: Settings) -> list[str]:
 
 def authorize(cfg: Settings) -> None:
     cfg.home.mkdir(mode=0o700, parents=True, exist_ok=True)
-    flow = InstalledAppFlow.from_client_secrets_file(str(cfg.home / "credentials.json"), scopes(cfg),
+    requested = scopes(cfg) + ([YOUTUBE_SCOPE] if cfg.youtube_setup else [])
+    flow = InstalledAppFlow.from_client_secrets_file(str(cfg.home / "credentials.json"), requested,
                                                      autogenerate_code_verifier=True)
     creds = flow.run_local_server(host="127.0.0.1", port=0, timeout_seconds=300, prompt="consent")
+    if creds.granted_scopes is not None and not set(requested).issubset(creds.granted_scopes):
+        raise ValueError("Consent did not grant all requested scopes")
     with GmailSource(cfg, creds):  # confirm the account before replacing any saved token
         pass
     temp: Path | None = None

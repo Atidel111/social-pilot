@@ -1,10 +1,8 @@
 """Guided per-platform account setup.
 
-Platform account creation cannot be automated: each platform requires human
-verification, and accounts created by automation are banned. This module keeps
-the honest part organized instead: a bilingual step checklist per platform,
-stored in the local database, so one focused manual session creates every
-channel and the platform pins needed for live publishing.
+Create channels and accounts on the platform. This module stores local, bilingual
+progress; the separate YouTube setup command can apply supported metadata after
+an operator has created or selected a channel.
 """
 from __future__ import annotations
 

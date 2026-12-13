@@ -6,7 +6,7 @@ Turn an email you send to yourself into a validated social-video queue. Social P
 
 Version 0.2 adds the growth layer: one onboarding command signs in with Gmail, proposes a niche and audience, generates a per-platform brand kit, and walks you through creating each account once. An SEO optimizer drafts search metadata for every video.
 
-**Honest limits.** No tool can create your YouTube, TikTok, Instagram or Facebook accounts for you: every platform requires human verification and bans automated sign-ups. Social Pilot organizes that one-time manual setup instead, then takes over validation, scheduling and publishing. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
+**Limits.** Create channels and accounts on their platforms. Social Pilot does not automate signup, verification or renaming. It can apply a YouTube description and keywords to an existing channel through the official API. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
 
 ## Onboarding and growth (0.2)
 
@@ -17,11 +17,21 @@ Version 0.2 adds the growth layer: one onboarding command signs in with Gmail, p
    ```
 
    This authorizes Gmail (once), proposes a niche with its rationale, writes `brand/brand-kit.md` and `brand-kit.json` under the data folder, and initializes the setup checklist. `--skip-auth` reuses an existing authorization.
-2. Run `uv run social-pilot setup list` and work through the bilingual per-platform steps once (about 15 minutes): create each channel or page with the names, handles and bios from your brand kit, then copy the verified IDs into `.env`. Mark progress with `uv run social-pilot setup done youtube 1`.
+2. Run `uv run social-pilot setup list` and work through the bilingual per-platform steps once: create each channel or page with the names, handles and bios from your brand kit, then copy the verified IDs into `.env`. Mark progress with `uv run social-pilot setup done youtube 1`.
 3. Draft search metadata for each video before mailing your batch: `uv run social-pilot seo "best 5 AI tools for students" --platforms youtube,tiktok`. Add `--apply JOB_ID` to fill an already-queued job's empty title and tags and replace its caption; only queued jobs can be edited.
 4. `uv run social-pilot niche` shows the stored proposal; `niche --interests "..." --save` replaces it; `brandkit` regenerates the kit.
 
 The niche advisor and SEO optimizer use the built-in rule-based catalog unless you set `SOCIAL_PILOT_LLM_PROVIDER=openai-compatible` with your own API key (see `.env.example`). On any provider failure the deterministic rules take over, and the result's `source` field says which answered.
+
+## YouTube channel setup (0.3)
+
+1. Run `onboard` to make the brand kit. Use YouTube's [channel creation guide](https://support.google.com/youtube/answer/1646861) with the same Google account. Pick the name and handle from the kit if available. If you already have the intended channel, use [YouTube Studio to change its name or handle](https://support.google.com/youtube/answer/2657964) if you want. Google does not expose channel creation or title changes through the [channel API](https://developers.google.com/youtube/v3/docs/channels/update).
+2. [Enable YouTube Data API v3](https://developers.google.com/youtube/v3/quickstart/python) in the same Google Cloud project as Gmail. In `.env`, set `SOCIAL_PILOT_YOUTUBE_SETUP=1`, reload the file, and run `uv run social-pilot auth` to grant the additional YouTube scope. This reuses Google sign-in, and consent stays on your machine. If Google asks you to pick a YouTube identity, choose the intended channel. `SOCIAL_PILOT_LIVE` can stay `0`.
+3. Run `uv run social-pilot youtube-setup`. This reads channels returned by the signed-in Google identity and shows the current and proposed description and keywords. `manual_create` means no linked channel was found; create it in YouTube and, if needed, run `auth` again. If several are listed, select the intended one. Set `SOCIAL_PILOT_YOUTUBE_CHANNEL_ID` in `.env` to its exact channel ID, reload the file, then preview again. A missing pin or a pin unsupported by your sign-in blocks writes.
+4. If the preview is right, run `uv run social-pilot youtube-setup --apply PREVIEW_ID`, using the exact `preview_id` shown. The command does not create or rename a channel, change its handle, post a video, or go through Chrome. It replaces the two previewed values and reads them back. YouTube defaults an unset channel language to English on this type of update; the preview warns if no language is set. Use Studio if you want a different language before applying.
+5. `uv run social-pilot youtube-setup --status` shows the most recent checks and write result from SQLite, without calling Google. If it says `review_required`, check YouTube Studio before deciding to run a fresh preview and apply. Do not reuse an old preview after editing the channel or regenerating the kit.
+
+The feature is opt-in and independent of publishing. TikTok, Instagram and Facebook setup remains guided. This feature is covered by mocked API tests; it has not been run against a real channel in release testing.
 
 ## Start in validation mode
 

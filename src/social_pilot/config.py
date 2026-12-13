@@ -27,6 +27,7 @@ class Settings:
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout: int = 30
+    youtube_setup: bool = False
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -57,6 +58,7 @@ class Settings:
             llm_api_key=os.environ.get("SOCIAL_PILOT_LLM_API_KEY", "").strip(),
             llm_base_url=os.environ.get("SOCIAL_PILOT_LLM_BASE_URL", "https://api.openai.com/v1").strip(),
             llm_model=os.environ.get("SOCIAL_PILOT_LLM_MODEL", "gpt-4o-mini").strip(),
+            youtube_setup=flag("SOCIAL_PILOT_YOUTUBE_SETUP"),
             llm_timeout=int(os.environ.get("SOCIAL_PILOT_LLM_TIMEOUT", "30")),
         )
         if settings.youtube and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube):

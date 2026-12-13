@@ -20,6 +20,7 @@ from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
 from .worker import BrowserPublisher, drain, poll
+from .youtube_setup import SetupError, setup, setup_status
 
 LOG = logging.getLogger(__name__)
 
@@ -100,6 +101,10 @@ def main(argv: list[str] | None = None) -> int:
     done_cmd.add_argument("step", type=int)
     reset_cmd = setup_subs.add_parser("reset")
     reset_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    youtube_cmd = subs.add_parser("youtube-setup", help="Preview or apply brand metadata on an owned YouTube channel")
+    yt_action = youtube_cmd.add_mutually_exclusive_group()
+    yt_action.add_argument("--apply", metavar="PREVIEW_ID", help="Apply the exact preview to the pinned channel")
+    yt_action.add_argument("--status", action="store_true", help="Show the last recorded setup result without network access")
     seo_cmd = subs.add_parser("seo", help="Draft search metadata for a video topic")
     seo_cmd.add_argument("topic")
     seo_cmd.add_argument("--platforms", default="youtube,tiktok,facebook",
@@ -158,7 +163,13 @@ def main(argv: list[str] | None = None) -> int:
                     parser.error("Job is not queued; only queued jobs can be edited")
                 print(f"Applied to queued job {args.apply}.")
             return 0
+        if args.command == "youtube-setup" and args.status:
+            print(json.dumps(setup_status(q, cfg), indent=2))
+            return 0
         with FileLock(cfg.home / "operator.lock", timeout=0):
+            if args.command == "youtube-setup":
+                print(json.dumps(setup(q, cfg, args.apply), ensure_ascii=False, indent=2))
+                return 0
             if args.command == "onboard":
                 if not args.skip_auth:
                     authorize(cfg)
@@ -168,6 +179,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"\nBrand kit: {result.kit_paths[1]}")
                 print("Setup progress:", json.dumps(result.setup_progress))
                 print("Next: social-pilot setup list")
+                if cfg.youtube_setup:
+                    print("YouTube / يوتيوب: social-pilot youtube-setup")
                 return 0
             if args.command == "auth":
                 authorize(cfg)
@@ -180,17 +193,20 @@ def main(argv: list[str] | None = None) -> int:
                 print("Dismissed without retry.")
             else:
                 return asyncio.run(operate(args.command, q, cfg))
+    except SetupError as exc:
+        LOG.error("%s", exc)
+        return 1
     except Timeout:
         LOG.error("Another worker is active. Stop it before running this command.")
         return 1
     except RefreshError:
-        LOG.error("Gmail authorization expired or was revoked. Run social-pilot auth again.")
+        LOG.error("Google authorization expired or was revoked. Run social-pilot auth again.")
         return 1
     except FileNotFoundError:
         LOG.error("Required file not found. Check the credentials and token paths in the setup guide.")
         return 1
     except HttpError as exc:
-        LOG.error("Gmail operation failed (HTTP %s)", exc.resp.status)
+        LOG.error("Google API operation failed (HTTP %s). Check API enablement, consent and quota.", exc.resp.status)
         return 1
     except ValueError as exc:
         LOG.error("Invalid configuration or credentials (%s). Check the setup guide.", type(exc).__name__)

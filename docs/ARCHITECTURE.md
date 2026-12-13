@@ -47,3 +47,15 @@ The selected repo is [googleapis/google-api-python-client](https://github.com/go
 ## Limits
 
 One Gmail account and a local CLI worker. No web dashboard, inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
+
+## YouTube setup (0.3)
+
+`youtube-setup` is a local operator command, independent of the queue and Chrome.
+YouTube OAuth is off by default. When enabled, the command checks the same token
+against Gmail, then queries `channels.list(mine=True)` for an exact channel ID.
+It binds approval to the account, selected channel, current branding and proposed
+values; it never auto-selects a target for a write. `channels.update` replaces
+the branding part, so the code carries through known settings and stops on
+unknown settings. The only proposed edits are description and keywords. It
+records an uncertainty marker before writing and uses a fresh read to confirm
+the result. No background retries or browser-based account creation are added.
