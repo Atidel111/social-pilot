@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+
+- Added `brandassets`: channel logo (800x800) and banner (2560x1440) from the brand kit, written to `brand/assets/` with a manifest. Default is a deterministic local placeholder (stdlib PNG plus editable SVG, no new dependencies); `SOCIAL_PILOT_IMAGE_PROVIDER=openai-compatible` generates art through the configured LLM endpoint instead, and a provider failure writes nothing.
+- `youtube-setup --apply` now uploads the banner through the official `channelBanners.insert` in the same verified update as the description and keywords. Each step (description, keywords, banner) is recorded in SQLite, and the guided checklist ticks itself: step 4 on metadata, step 5 on artwork. The profile picture and channel name stay in YouTube Studio, which the preview says explicitly.
+
 ## 0.3.0
 
 - Added opt-in YouTube setup using Google OAuth and YouTube Data API v3. Preview and apply a brand kit's description and keywords to the pinned, OAuth-owned channel. SQLite records checks and confirmed or uncertain writes.

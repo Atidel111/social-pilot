@@ -13,10 +13,13 @@ from google.auth.exceptions import GoogleAuthError
 from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaFileUpload
 
+from .branding import BrandingError, banner_asset
 from .config import Settings
 from .gmail_client import YOUTUBE_SCOPE, GmailSource, scopes
 from .queue import Queue
+from .setup_guide import mark_done
 
 CREATE_GUIDE = "https://support.google.com/youtube/answer/1646861"
 PROFILE_GUIDE = "https://support.google.com/youtube/answer/2657964"
@@ -143,8 +146,9 @@ def _branding(row: dict) -> dict:
     return result
 
 
-def _preview_id(owner: str, row: dict, changes: dict) -> str:
-    payload = json.dumps([owner, row.get("id"), row.get("etag"), _branding(row), changes], sort_keys=True)
+def _preview_id(owner: str, row: dict, changes: dict, banner: dict | None) -> str:
+    payload = json.dumps([owner, row.get("id"), row.get("etag"), _branding(row), changes,
+                          None if banner is None else banner["sha256"]], sort_keys=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -153,22 +157,41 @@ def _confirmed(row: dict, changes: dict) -> bool:
     return all(channel.get(key, "") == value for key, value in changes.items())
 
 
-def _apply(q: Queue, cfg: Settings, api, row: dict, changes: dict) -> dict:
+def _banner_confirmed(row: dict, url: str) -> bool:
+    image = (row.get("brandingSettings") or {}).get("image") or {}
+    return image.get("bannerExternalUrl", "") == url
+
+
+def _apply(q: Queue, cfg: Settings, api, row: dict, changes: dict, banner: dict | None) -> dict:
     channel = row["id"]
     fields = _branding(row)
     fields["channel"].update(changes)
     pending = {"state": "review_required", "channel_id": channel}
     _persist(q, cfg.owner, "write", pending)  # Keep a durable marker even if interrupted during the write.
+    uploaded = None
     try:
+        if banner is not None:
+            media = MediaFileUpload(banner["path"], mimetype="image/png")
+            answer = api.channelBanners().insert(body={}, media_body=media).execute(num_retries=0)
+            uploaded = answer["url"]
+            if not isinstance(uploaded, str) or not uploaded.startswith("https://"):
+                raise SetupError("YouTube returned an unusable banner URL. Check the channel in Studio before retrying.")
+            fields.setdefault("image", {})["bannerExternalUrl"] = uploaded
         api.channels().update(part="brandingSettings", body={"id": channel, "brandingSettings": fields}).execute(
             num_retries=0)
         verified = next((item for item in owned_channels(api) if item["id"] == channel), None)
-    except (HttpError, OSError, GoogleAuthError) as exc:
+    except (HttpError, OSError, GoogleAuthError, KeyError, TypeError) as exc:
         code = f" (HTTP {exc.resp.status})" if isinstance(exc, HttpError) else ""
         raise SetupError(f"YouTube update or verification failed{code}. Check the channel in Studio before retrying.") from exc
-    if verified is None or not _confirmed(verified, changes):
+    if (verified is None or not _confirmed(verified, changes)
+            or (uploaded is not None and not _banner_confirmed(verified, uploaded))):
         raise SetupError("YouTube did not confirm the requested values. Check the channel in Studio before retrying.")
-    return _persist(q, cfg.owner, "write", {"state": "applied", "channel_id": channel})
+    steps = {"description": "applied", "keywords": "applied",
+             "banner": "applied" if uploaded is not None else "skipped_no_asset"}
+    mark_done(q, "youtube", 4)  # bio/description/keywords step of the guided checklist
+    if uploaded is not None:
+        mark_done(q, "youtube", 5)  # artwork step; the profile picture still uploads in Studio
+    return _persist(q, cfg.owner, "write", {"state": "applied", "channel_id": channel, "steps": steps})
 
 
 def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None = None) -> dict:
@@ -190,16 +213,29 @@ def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None =
             fields = _branding(row)["channel"]
             changes = {"description": draft.description, "keywords": draft.keywords}
             name = row.get("snippet", {}).get("title", "")
-            preview_id = _preview_id(cfg.owner, row, changes)
+            try:
+                banner = banner_asset(cfg)
+            except BrandingError as exc:
+                raise SetupError(str(exc)) from exc
+            preview_id = _preview_id(cfg.owner, row, changes, banner)
             result = guidance | {
                 "channel_id": channel, "current_name": name, "pin_required": not bool(cfg.youtube),
                 "changes": {k: {"current": fields.get(k, ""), "proposed": v} for k, v in changes.items()},
+                "banner": {"current": (row.get("brandingSettings") or {}).get("image", {}).get("bannerExternalUrl"),
+                           "asset": banner,
+                           "note": ("No banner asset yet; run social-pilot brandassets first. The profile "
+                                    "picture cannot be set through the API; upload brand/assets/logo.png in "
+                                    "YouTube Studio." if banner is None else
+                                    "The banner uploads on apply. The profile picture cannot be set through the "
+                                    "API; upload brand/assets/logo.png in YouTube Studio.")},
                 "note": ("YouTube defaults an unset channel language to English for branding updates. "
                          "To keep another language, set it in Studio before previewing again."
                          if not fields.get("defaultLanguage") else None),
                 "preview_id": preview_id,
             }
-            state = "already_current" if _confirmed(row, changes) else "preview"
+            # A local banner asset is always offered: YouTube returns no image hash to compare,
+            # so re-uploading the same file is the only idempotent check we have.
+            state = "already_current" if _confirmed(row, changes) and banner is None else "preview"
             _persist(q, cfg.owner, "check", {"state": state, "channel_id": channel})
             if apply_id is None:
                 return {"state": state, **result}
@@ -209,7 +245,7 @@ def run_setup(q: Queue, cfg: Settings, api, draft: Draft, apply_id: str | None =
                 raise SetupError("The preview is stale or differs from this channel. Run youtube-setup again before applying.")
             if state == "already_current":
                 return {"state": state, **result}
-            return _apply(q, cfg, api, row, changes) | guidance
+            return _apply(q, cfg, api, row, changes, banner) | guidance
     _persist(q, cfg.owner, "check", {"state": state})
     if apply_id is not None:
         raise SetupError("No exact channel selected. Run youtube-setup without --apply and follow the instructions.")

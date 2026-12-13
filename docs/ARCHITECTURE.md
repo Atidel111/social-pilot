@@ -48,6 +48,21 @@ The selected repo is [googleapis/google-api-python-client](https://github.com/go
 
 One Gmail account and a local CLI worker. No web dashboard, inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
 
+## Channel artwork (0.4)
+
+`brandassets` builds the channel logo and banner from the brand kit. With the default
+`SOCIAL_PILOT_IMAGE_PROVIDER=none`, `branding.py` renders deterministic placeholders with
+the standard library only: a PNG writer over zlib, a small built-in 5x7 bitmap font for the
+brand monogram, and an editable SVG source saved next to each PNG. With
+`openai-compatible`, one `images/generations` call per asset goes to the configured LLM
+endpoint (reusing its key and timeout); a non-PNG or unreachable answer raises and nothing
+is written. `youtube-setup --apply` uploads `brand/assets/banner.png` via
+`channelBanners.insert`, sets the returned URL on `brandingSettings.image.bannerExternalUrl`
+in the same carried-through update as the metadata, and re-reads the channel to confirm
+both. Per-step results land in the profile record, and the setup checklist marks its
+metadata and artwork steps done. YouTube exposes no profile-picture upload or channel
+rename through the Data API; those steps stay guided in Studio, and the preview says so.
+
 ## YouTube setup (0.3)
 
 `youtube-setup` is a local operator command, independent of the queue and Chrome.

@@ -200,3 +200,86 @@ def test_kit_parsing_keyword_limit_and_quotes(local):
     p = {"display_name": "الاسم", "handle": "creator", "description": "a" * 1001, "keywords": ["tech"]}
     (folder / "brand-kit.json").write_text(json.dumps({"platforms": {"youtube": p}}), encoding="utf-8")
     assert load_draft(cfg) == Draft("الاسم", "creator", "a" * 1000, "tech")
+
+
+NEW_BANNER = "https://yt.example.test/banner-new"
+
+
+def write_banner(home):
+    from social_pilot.branding import render_placeholder_png
+    folder = home / "brand" / "assets"
+    folder.mkdir(parents=True)
+    (folder / "banner.png").write_bytes(render_placeholder_png("AT", 64, 36))
+
+
+def banner_api(api, url=NEW_BANNER):
+    api.channelBanners.return_value.insert.return_value.execute.return_value = {"url": url}
+    return api
+
+
+def youtube_steps(q):
+    from social_pilot.setup_guide import checklist
+    return {row["step_index"]: bool(row["done"]) for row in checklist(q) if row["platform"] == "youtube"}
+
+
+def test_preview_reports_missing_banner_and_apply_skips_it(local):
+    q, cfg = local
+    api = mock_api({"items": [channel()]}, {"items": [channel()]},
+                   {"items": [channel(description=DRAFT.description, keywords=DRAFT.keywords)]})
+    preview = run_setup(q, cfg, api, DRAFT)
+    assert preview["banner"]["asset"] is None and "brandassets" in preview["banner"]["note"]
+    result = run_setup(q, cfg, api, DRAFT, preview["preview_id"])
+    assert result["state"] == "applied"
+    assert setup_status(q, cfg)["last_write"]["steps"]["banner"] == "skipped_no_asset"
+    api.channelBanners.return_value.insert.assert_not_called()
+    steps = youtube_steps(q)
+    assert steps[4] and not steps[5]
+
+
+def test_apply_uploads_banner_and_ticks_checklist(local):
+    q, cfg = local
+    write_banner(cfg.home)
+    after = channel(description=DRAFT.description, keywords=DRAFT.keywords)
+    after["brandingSettings"]["image"] = {"bannerExternalUrl": NEW_BANNER}
+    api = banner_api(mock_api({"items": [channel()]}, {"items": [channel()]}, {"items": [after]}))
+    preview = run_setup(q, cfg, api, DRAFT)
+    asset = preview["banner"]["asset"]
+    assert asset["bytes"] > 0 and asset["sha256"] and preview["banner"]["current"].endswith("/banner")
+    result = run_setup(q, cfg, api, DRAFT, preview["preview_id"])
+    assert result["state"] == "applied"
+    insert = api.channelBanners.return_value.insert
+    insert.assert_called_once()
+    assert insert.call_args.kwargs["media_body"]._filename == asset["path"]
+    fields = api.channels.return_value.update.call_args.kwargs["body"]["brandingSettings"]
+    assert fields["image"]["bannerExternalUrl"] == NEW_BANNER
+    assert fields["channel"]["description"] == DRAFT.description
+    steps = setup_status(q, cfg)["last_write"]["steps"]
+    assert steps == {"description": "applied", "keywords": "applied", "banner": "applied"}
+    done = youtube_steps(q)
+    assert done[4] and done[5]
+
+
+def test_banner_upload_failure_marks_review(local):
+    q, cfg = local
+    write_banner(cfg.home)
+    api = mock_api({"items": [channel()]}, {"items": [channel()]})
+    api.channelBanners.return_value.insert.return_value.execute.side_effect = HttpError(
+        httplib2.Response({"status": "403"}), b'{"error": {"message": "quota", "errors": []}}')
+    preview = run_setup(q, cfg, api, DRAFT)
+    with pytest.raises(SetupError, match="failed"):
+        run_setup(q, cfg, api, DRAFT, preview["preview_id"])
+    assert setup_status(q, cfg)["last_write"]["state"] == "review_required"
+    api.channels.return_value.update.assert_not_called()
+    assert not youtube_steps(q)[5]
+
+
+def test_unconfirmed_banner_marks_review(local):
+    q, cfg = local
+    write_banner(cfg.home)
+    after = channel(description=DRAFT.description, keywords=DRAFT.keywords)  # old banner URL kept
+    api = banner_api(mock_api({"items": [channel()]}, {"items": [channel()]}, {"items": [after]}))
+    preview = run_setup(q, cfg, api, DRAFT)
+    with pytest.raises(SetupError, match="did not confirm"):
+        run_setup(q, cfg, api, DRAFT, preview["preview_id"])
+    assert setup_status(q, cfg)["last_write"]["state"] == "review_required"
+    assert not youtube_steps(q)[5]

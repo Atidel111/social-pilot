@@ -12,6 +12,7 @@ from google.auth.exceptions import RefreshError
 from googleapiclient.errors import HttpError
 from social_publish_mcp.server import Service
 
+from .branding import BrandingError, generate_assets
 from .config import Settings
 from .gmail_client import GmailSource, authorize
 from .niche import NicheAnswers, choose_niche, proposal_dict
@@ -101,6 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     done_cmd.add_argument("step", type=int)
     reset_cmd = setup_subs.add_parser("reset")
     reset_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    subs.add_parser("brandassets", help="Generate the channel logo and banner from the brand kit")
     youtube_cmd = subs.add_parser("youtube-setup", help="Preview or apply brand metadata on an owned YouTube channel")
     yt_action = youtube_cmd.add_mutually_exclusive_group()
     yt_action.add_argument("--apply", metavar="PREVIEW_ID", help="Apply the exact preview to the pinned channel")
@@ -167,6 +169,13 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(setup_status(q, cfg), indent=2))
             return 0
         with FileLock(cfg.home / "operator.lock", timeout=0):
+            if args.command == "brandassets":
+                manifest = generate_assets(cfg)
+                print(json.dumps(manifest, ensure_ascii=False, indent=2))
+                if manifest["provider"] == "none":
+                    print("Local placeholders written. Set SOCIAL_PILOT_IMAGE_PROVIDER=openai-compatible "
+                          "for generated art, or replace the files with your own.")
+                return 0
             if args.command == "youtube-setup":
                 print(json.dumps(setup(q, cfg, args.apply), ensure_ascii=False, indent=2))
                 return 0
@@ -193,7 +202,7 @@ def main(argv: list[str] | None = None) -> int:
                 print("Dismissed without retry.")
             else:
                 return asyncio.run(operate(args.command, q, cfg))
-    except SetupError as exc:
+    except (SetupError, BrandingError) as exc:
         LOG.error("%s", exc)
         return 1
     except Timeout:

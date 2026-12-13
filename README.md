@@ -6,7 +6,7 @@ Turn an email you send to yourself into a validated social-video queue. Social P
 
 Version 0.2 adds the growth layer: one onboarding command signs in with Gmail, proposes a niche and audience, generates a per-platform brand kit, and walks you through creating each account once. An SEO optimizer drafts search metadata for every video.
 
-**Limits.** Create channels and accounts on their platforms. Social Pilot does not automate signup, verification or renaming. It can apply a YouTube description and keywords to an existing channel through the official API. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
+**Limits.** Create channels and accounts on their platforms. Social Pilot does not automate signup, verification or renaming. It can apply a YouTube description, keywords and banner image to an existing channel through the official API; the profile picture and channel name still change in YouTube Studio. The niche advisor and SEO drafts are deterministic rules by default, or your own LLM provider when configured; the output always says which. Nothing here can guarantee search rankings.
 
 ## Onboarding and growth (0.2)
 
@@ -32,6 +32,13 @@ The niche advisor and SEO optimizer use the built-in rule-based catalog unless y
 5. `uv run social-pilot youtube-setup --status` shows the most recent checks and write result from SQLite, without calling Google. If it says `review_required`, check YouTube Studio before deciding to run a fresh preview and apply. Do not reuse an old preview after editing the channel or regenerating the kit.
 
 The feature is opt-in and independent of publishing. TikTok, Instagram and Facebook setup remains guided. This feature is covered by mocked API tests; it has not been run against a real channel in release testing.
+
+## Channel artwork (0.4)
+
+1. Run `uv run social-pilot brandassets` after `onboard`. It writes `logo.png` (800x800) and `banner.png` (2560x1440) plus an editable SVG source of each under `brand/assets/`, with a manifest in `assets.json`. By default these are clean, deterministic placeholders built locally from the brand name; they are correctly sized and safe to upload, but plain.
+2. For generated art instead, set `SOCIAL_PILOT_IMAGE_PROVIDER=openai-compatible` with your LLM endpoint and key (see `.env.example`; the image call reuses `SOCIAL_PILOT_LLM_*`). A provider failure stops with an error and writes nothing, so a placeholder is never mistaken for generated art. You can also replace the files with your own artwork.
+3. Run `uv run social-pilot youtube-setup` again: the preview now includes the banner file and its checksum. `--apply` uploads `banner.png` with the official `channelBanners.insert`, sets it in the same verified update as the description and keywords, records each step in SQLite, and ticks the matching checklist steps (step 4 for metadata, step 5 for artwork). A new preview always offers the banner again, because YouTube returns no image hash to compare against the local file.
+4. The profile picture cannot be set through the YouTube API, so upload `logo.png` yourself in [YouTube Studio](https://support.google.com/youtube/answer/2657964). The same is true of the channel name and handle.
 
 ## Start in validation mode
 

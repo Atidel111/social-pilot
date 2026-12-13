@@ -9,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 LLM_PROVIDERS = {"none", "openai-compatible"}
+IMAGE_PROVIDERS = {"none", "openai-compatible"}
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,8 @@ class Settings:
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout: int = 30
+    image_provider: str = "none"
+    image_model: str = "gpt-image-1"
     youtube_setup: bool = False
 
     @classmethod
@@ -58,6 +61,8 @@ class Settings:
             llm_api_key=os.environ.get("SOCIAL_PILOT_LLM_API_KEY", "").strip(),
             llm_base_url=os.environ.get("SOCIAL_PILOT_LLM_BASE_URL", "https://api.openai.com/v1").strip(),
             llm_model=os.environ.get("SOCIAL_PILOT_LLM_MODEL", "gpt-4o-mini").strip(),
+            image_provider=os.environ.get("SOCIAL_PILOT_IMAGE_PROVIDER", "none").strip().lower(),
+            image_model=os.environ.get("SOCIAL_PILOT_IMAGE_MODEL", "gpt-image-1").strip(),
             youtube_setup=flag("SOCIAL_PILOT_YOUTUBE_SETUP"),
             llm_timeout=int(os.environ.get("SOCIAL_PILOT_LLM_TIMEOUT", "30")),
         )
@@ -75,4 +80,14 @@ class Settings:
                 raise ValueError("SOCIAL_PILOT_LLM_BASE_URL must be HTTPS (plain HTTP is allowed only for localhost)")
             if not 1 <= settings.llm_timeout <= 120:
                 raise ValueError("SOCIAL_PILOT_LLM_TIMEOUT must be 1-120 seconds")
+        if settings.image_provider not in IMAGE_PROVIDERS:
+            raise ValueError(f"SOCIAL_PILOT_IMAGE_PROVIDER must be one of: {', '.join(sorted(IMAGE_PROVIDERS))}")
+        if settings.image_provider == "openai-compatible":
+            if not settings.llm_api_key:
+                raise ValueError("SOCIAL_PILOT_LLM_API_KEY is required for the openai-compatible image provider")
+            host = urlparse(settings.llm_base_url)
+            if host.scheme != "https" and host.hostname not in {"127.0.0.1", "localhost", "::1"}:
+                raise ValueError("SOCIAL_PILOT_LLM_BASE_URL must be HTTPS (plain HTTP is allowed only for localhost)")
+            if not settings.image_model:
+                raise ValueError("SOCIAL_PILOT_IMAGE_MODEL must not be empty")
         return settings
