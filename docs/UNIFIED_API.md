@@ -37,3 +37,5 @@ Content-Type: application/json
 The response contains `valid` and a list of `problems`.
 
 Mastodon jobs use `"platform":"mastodon"` with a local video path and caption. Configure the instance origin, scoped access token and numeric account ID through the three `SOCIAL_PILOT_MASTODON_*` environment variables. Mastodon publishing uses the instance API; it does not simulate browser activity or bypass instance policies.
+
+Bluesky jobs use `"platform":"bluesky"` with an MP4 video, caption and optional tags (up to 8). Configure the service origin, identifier, app password and pinned DID through `SOCIAL_PILOT_BLUESKY_*`. Scheduled posts are rejected; the connector waits for Bluesky's video processing job before creating the post record.

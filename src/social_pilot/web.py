@@ -20,6 +20,7 @@ from social_publish_mcp.models import PostJob
 from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
 
 from . import __version__
+from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
 from .gmail_client import requested_scopes, save_authorization
@@ -386,6 +387,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 "facebook": cfg.facebook,
                 "tiktok": cfg.tiktok,
                 "mastodon": cfg.mastodon_account_id,
+                "bluesky": cfg.bluesky_did,
             },
             "queue": q.status(job_labels=True),
         })
@@ -408,14 +410,14 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         try:
             jobs = [
                 PostJob(
-                    platform="mastodon",
+                    platform=job["platform"],
                     video=job["video"],
                     caption=job.get("caption", ""),
                     title=job.get("title", ""),
                     tags=job.get("tags", []),
                     schedule_at=parse_time(job.get("schedule_at")),
                     options=job.get("options", {}),
-                ) if isinstance(job, dict) and job.get("platform") == "mastodon" else job_from_dict(job)
+                ) if isinstance(job, dict) and job.get("platform") in {"mastodon", "bluesky"} else job_from_dict(job)
                 for job in body["jobs"]
             ]
         except (KeyError, TypeError, ValueError) as exc:
@@ -424,8 +426,10 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
             f"Job {i}: {problem}"
             for i, job in enumerate(jobs, 1)
             for problem in (
-                validate_mastodon_job({"video": job.video, "caption": job.caption, "options": job.options})
-                if job.platform == "mastodon" else validate(job)
+                (validate_mastodon_job if job.platform == "mastodon" else validate_bluesky_job)(
+                    {"video": job.video, "caption": job.caption, "options": job.options,
+                     "title": job.title, "tags": job.tags, "schedule_at": job.schedule_at}
+                ) if job.platform in {"mastodon", "bluesky"} else validate(job)
             )
         ]
         problems += duplicate_problems(jobs)
@@ -440,6 +444,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 {"name": "tiktok", "configured": bool(cfg.tiktok), "target": cfg.tiktok},
                 {"name": "mastodon", "configured": bool(cfg.mastodon_account_id),
                  "target": cfg.mastodon_account_id},
+                {"name": "bluesky", "configured": bool(cfg.bluesky_did), "target": cfg.bluesky_did},
             ]
         })
 

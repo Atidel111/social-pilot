@@ -230,7 +230,7 @@ def test_unified_api_is_owner_session_bound(app, cfg):
     platforms = get(c, "/api/v1/platforms")
     assert platforms.status_code == 200
     assert {item["name"] for item in platforms.get_json()["platforms"]} == {
-        "youtube", "facebook", "tiktok", "mastodon",
+        "youtube", "facebook", "tiktok", "mastodon", "bluesky",
     }
 
     invalid = c.post("/api/v1/validate", json={"jobs": [{"platform": "unknown"}]}, base_url=BASE)
@@ -247,6 +247,9 @@ def test_mastodon_platform_api_never_exposes_access_token(cfg):
         mastodon_instance="https://mastodon.example",
         mastodon_access_token="private-token-value",
         mastodon_account_id="123456789012345",
+        bluesky_identifier="creator.bsky.social",
+        bluesky_app_password="private-app-password",
+        bluesky_did="did:plc:abcdefghijklmnopqrstuvwx",
     )
     app = web.create_app(configured, secret="test-secret")
     client = app.test_client()
@@ -257,6 +260,9 @@ def test_mastodon_platform_api_never_exposes_access_token(cfg):
     mastodon = next(item for item in response.get_json()["platforms"] if item["name"] == "mastodon")
     assert mastodon == {"name": "mastodon", "configured": True, "target": "123456789012345"}
     assert b"private-token-value" not in response.data
+    bluesky = next(item for item in response.get_json()["platforms"] if item["name"] == "bluesky")
+    assert bluesky == {"name": "bluesky", "configured": True, "target": "did:plc:abcdefghijklmnopqrstuvwx"}
+    assert b"private-app-password" not in response.data
 
     invalid = client.post(
         "/api/v1/validate",
@@ -265,6 +271,17 @@ def test_mastodon_platform_api_never_exposes_access_token(cfg):
     )
     assert invalid.status_code == 200
     assert invalid.get_json()["valid"] is False
+    unsupported_schedule = client.post(
+        "/api/v1/validate",
+        json={"jobs": [{
+            "platform": "bluesky", "video": "/missing.mp4", "caption": "post",
+            "schedule_at": "2030-01-01T10:00:00+00:00",
+        }]},
+        base_url=BASE,
+    )
+    assert unsupported_schedule.status_code == 200
+    assert any("scheduled publishing is not supported" in problem
+               for problem in unsupported_schedule.get_json()["problems"])
 
 
 def test_owner_cannot_be_changed_in_place(cfg):

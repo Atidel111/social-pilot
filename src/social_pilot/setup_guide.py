@@ -53,6 +53,14 @@ STEPS: dict[str, list[tuple[str, str]]] = {
         ("pin: set the HTTPS instance origin, access token and account ID in the SOCIAL_PILOT_MASTODON_* environment variables",
          "pin: اضبط عنوان الخادم HTTPS ورمز الوصول ومعرّف الحساب في متغيرات SOCIAL_PILOT_MASTODON_*"),
     ],
+    "bluesky": [
+        ("Create a Bluesky account and generate an app password in account settings",
+         "أنشئ حساب Bluesky ورمز تطبيق من إعدادات الحساب"),
+        ("Use your handle or email as the identifier; do not use your main account password",
+         "استخدم المعرّف أو البريد، ولا تستخدم كلمة مرور الحساب الأساسية"),
+        ("pin: set SOCIAL_PILOT_BLUESKY_IDENTIFIER, SOCIAL_PILOT_BLUESKY_APP_PASSWORD and your account DID",
+         "pin: اضبط SOCIAL_PILOT_BLUESKY_IDENTIFIER وSOCIAL_PILOT_BLUESKY_APP_PASSWORD ومعرّف DID"),
+    ],
 }
 
 

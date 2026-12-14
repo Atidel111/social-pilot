@@ -19,10 +19,10 @@ from .queue import Queue
 
 # Kept in sync with social_publish_mcp.runner.LIMITS; validated there again before publish.
 TITLE_LIMIT = {"youtube": 100}
-CAPTION_LIMIT = {"youtube": 5000, "tiktok": 4000, "facebook": 2200, "mastodon": 500}
+CAPTION_LIMIT = {"youtube": 5000, "tiktok": 4000, "facebook": 2200, "mastodon": 500, "bluesky": 300}
 TAGS_TOTAL_LIMIT = 500  # YouTube, counting commas
 MAX_TAGS = 15
-MAX_HASHTAGS = {"tiktok": 5, "facebook": 3, "youtube": 3, "mastodon": 5}
+MAX_HASHTAGS = {"tiktok": 5, "facebook": 3, "youtube": 3, "mastodon": 5, "bluesky": 8}
 
 _BAD = re.compile(r"[<>#]")
 

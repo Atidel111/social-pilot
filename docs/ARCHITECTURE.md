@@ -30,6 +30,15 @@ configuration; tokens are never accepted in manifests or returned by the dashboa
 `review` and are never retried automatically. No selectors, scraped site scripts or human-behavior emulation are used
 for this connector.
 
+Bluesky video jobs use official AT Protocol XRPC methods: create a session with an app password, upload MP4 to the
+video service, wait for the processing job, then create an `app.bsky.feed.post` record on the pinned DID. App
+passwords are configuration-only and are not written into queue rows or API responses. The service does not claim
+scheduled-post support. The implementation follows Bluesky's
+[video upload](https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/video/uploadVideo.json),
+[processing status](https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/video/getJobStatus.json)
+and [video embed](https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/video.json)
+lexicons.
+
 ## Why this Gmail base
 
 The selected repo is [googleapis/google-api-python-client](https://github.com/googleapis/google-api-python-client). It is the official Python client for the [Gmail API](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list), not a rehost of Gmail. Python can call the official messages endpoints directly with desktop OAuth, without giving the mailbox to an intermediary service or opening another listener. A small `MailSource` interface separates the input from the queue. A `Publisher` interface separates the browser adapter from the worker. Neither interface needs a language model.
@@ -46,7 +55,7 @@ The selected repo is [googleapis/google-api-python-client](https://github.com/go
 
 - OAuth authorizes the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then the message's Gmail system labels and exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate. Intake normally uses [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes). Optional receipts add `gmail.send` and use a fixed self-recipient and a fixed subject that cannot match the command filter.
 - No URLs, local paths, arbitrary options, email-body instructions, commands, forwarded email parts, or third-party addresses are followed. Bank on the integrity of the dedicated OS account and media folder; don't run the worker on a hostile multi-user host or expose the Chrome debug transport. Authorization and status exports remain local.
-- Optional manifest options: YouTube `visibility` (text), `made_for_kids` (boolean), `altered_content` (boolean); TikTok `visibility` (text), `ai_generated` (boolean), `allow_comments` (boolean); Facebook `allow_remix` (boolean). Mastodon posts use a caption and optional schedule. Destinations come from env, not the manifest. Jobs are revalidated before dispatch.
+- Optional manifest options: YouTube `visibility` (text), `made_for_kids` (boolean), `altered_content` (boolean); TikTok `visibility` (text), `ai_generated` (boolean), `allow_comments` (boolean); Facebook `allow_remix` (boolean). Mastodon posts use a caption and optional schedule; Bluesky posts require MP4 and do not support scheduling. Destinations come from env, not the manifest. Jobs are revalidated before dispatch.
 - Intake and job rows commit in one transaction. A processed Gmail ID is not re-enqueued. A new Gmail message is a new submission, so sending the same file in a fresh message can intentionally post again. Receipts are best effort and are not sent twice after an uncertain send. A worker lock and atomic queue claim guard concurrent execution.
 - Preview never uploads. Live jobs record the configured destination and don't shift to another target if config changes. Jobs wait for a matching session; once a write attempt starts, uncertainty pauses the queue. A crash leaves the row `running`; a failed/ambiguous result becomes `review`. No automatic retry across the publish boundary. The platform remains the final source of truth for whether a tracked post is visible or scheduled.
 

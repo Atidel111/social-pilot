@@ -15,7 +15,7 @@ from pathlib import Path
 
 from .niche import NicheProposal
 
-PLATFORMS = ("youtube", "tiktok", "instagram", "facebook", "mastodon")
+PLATFORMS = ("youtube", "tiktok", "instagram", "facebook", "mastodon", "bluesky")
 
 _HANDLE_RULES = {
     # (min, max, allowed pattern); based on each platform's public handle/username rules
@@ -23,6 +23,7 @@ _HANDLE_RULES = {
     "tiktok": (2, 24, re.compile(r"[a-z0-9._]+")),
     "instagram": (1, 30, re.compile(r"[a-z0-9._]+")),
     "mastodon": (1, 30, re.compile(r"[a-z0-9._-]+")),
+    "bluesky": (1, 253, re.compile(r"[a-z0-9.-]+")),
 }
 _FACEBOOK_NAME = (5, 75)
 

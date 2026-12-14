@@ -13,6 +13,8 @@ from social_publish_mcp.bridge import BridgeError
 from social_publish_mcp.runner import job_from_dict, validate
 from social_publish_mcp.server import Service
 
+from .bluesky import BlueskyPublisher
+from .bluesky import validate_job as validate_bluesky_job
 from .config import Settings
 from .intake import parse_upload
 from .mail_source import BadCommand, MailSource
@@ -25,7 +27,7 @@ LOG = logging.getLogger(__name__)
 
 def targets(cfg: Settings) -> dict[str, str]:
     return {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok,
-            "mastodon": cfg.mastodon_account_id}
+            "mastodon": cfg.mastodon_account_id, "bluesky": cfg.bluesky_did}
 
 
 def poll(source: MailSource, q: Queue, cfg: Settings) -> int:
@@ -98,18 +100,23 @@ class BrowserPublisher:
 
 
 class UnifiedPublisher:
-    def __init__(self, browser: BrowserPublisher | None, mastodon: MastodonPublisher):
+    def __init__(self, browser: BrowserPublisher | None, mastodon: MastodonPublisher, bluesky: BlueskyPublisher):
         self.browser = browser
         self.mastodon = mastodon
+        self.bluesky = bluesky
 
     async def ready(self, platform: str, target: str) -> bool:
         if platform == "mastodon":
             return await self.mastodon.ready(target)
+        if platform == "bluesky":
+            return await self.bluesky.ready(target)
         return self.browser is not None and await self.browser.ready(platform, target)
 
     async def post(self, job: dict) -> dict:
         if job["platform"] == "mastodon":
             return await self.mastodon.post(job)
+        if job["platform"] == "bluesky":
+            return await self.bluesky.post(job)
         if self.browser is None:
             raise RuntimeError("Browser publishing is not configured")
         return await self.browser.post(job)
@@ -134,6 +141,8 @@ async def drain(q: Queue, cfg: Settings, publisher: Publisher | None, limit: int
             issues = ["Staged video missing or unsafe"]
         elif platform == "mastodon":
             issues = validate_mastodon_job(job)
+        elif platform == "bluesky":
+            issues = validate_bluesky_job(job)
         else:
             issues = validate(job_from_dict(job))
         if not issues and row["live"] and publisher is not None and not await publisher.ready(platform, target):

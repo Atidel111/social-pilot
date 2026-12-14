@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- Added Bluesky video publishing over official AT Protocol XRPC APIs, with app-password authentication, pinned DID verification and server-side video-processing confirmation.
+- Added Bluesky validation, local setup guidance, queue routing and metadata drafting. Scheduled posts are rejected rather than published early.
+
 ## 0.8.0
 
 - Added opt-in Mastodon video publishing through the instance's documented REST API, with pinned account identity, scoped-token configuration and media-processing confirmation.

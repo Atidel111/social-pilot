@@ -10,6 +10,7 @@ from social_publish_mcp.models import PostJob
 from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
 from social_publish_mcp.server import load_jobs_csv
 
+from .bluesky import validate_job as validate_bluesky_job
 from .config import Settings
 from .gmail_client import MAX_BYTES, MAX_MANIFEST_BYTES
 from .mail_source import Attachment, BadCommand
@@ -22,6 +23,7 @@ OPTION_TYPES = {
     "facebook": {"allow_remix": bool},
     "tiktok": {"visibility": str, "ai_generated": bool, "allow_comments": bool},
     "mastodon": {},
+    "bluesky": {},
 }
 
 
@@ -85,9 +87,9 @@ def parse_upload(parts: list[Attachment], folder: Path, cfg: Settings) -> list[d
     parsed = []
     problems = []
     for i, job in enumerate(jobs, 1):
-        if job["platform"] == "mastodon":
+        if job["platform"] in {"mastodon", "bluesky"}:
             parsed_job = PostJob(
-                platform="mastodon",
+                platform=job["platform"],
                 video=job["video"],
                 caption=job.get("caption", ""),
                 title=job.get("title", ""),
@@ -95,7 +97,8 @@ def parse_upload(parts: list[Attachment], folder: Path, cfg: Settings) -> list[d
                 schedule_at=parse_time(job.get("schedule_at")),
                 options=job.get("options", {}),
             )
-            problems.extend(f"Job {i}: {problem}" for problem in validate_mastodon_job(job))
+            validator = validate_mastodon_job if job["platform"] == "mastodon" else validate_bluesky_job
+            problems.extend(f"Job {i}: {problem}" for problem in validator(job))
         else:
             parsed_job = job_from_dict(job)
             problems.extend(f"Job {i}: {problem}" for problem in validate(parsed_job))
@@ -117,27 +120,28 @@ def _job(row, files: dict, folder: Path, cfg: Settings) -> dict:
         raise ValueError("video must match an attached filename exactly")
     platform = row.get("platform")
     if platform not in OPTION_TYPES:
-        raise ValueError("platform must be youtube, facebook, tiktok or mastodon")
+        raise ValueError("platform must be youtube, facebook, tiktok, mastodon or bluesky")
     opts = row.get("options", {})
     if not isinstance(opts, dict) or any(type(v) is not OPTION_TYPES[platform].get(k) for k, v in opts.items()):
         raise ValueError("Unsupported platform option or option type")
     configured = {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok,
-                  "mastodon": cfg.mastodon_account_id if cfg.mastodon_access_token else ""}
+                  "mastodon": cfg.mastodon_account_id if cfg.mastodon_access_token else "",
+                  "bluesky": cfg.bluesky_did if cfg.bluesky_app_password else ""}
     if cfg.live and not configured[platform]:
         raise ValueError("Platform is not enabled and pinned in the operator configuration")
     opts = dict(opts)
-    if configured[platform] and platform not in {"tiktok", "mastodon"}:
+    if configured[platform] and platform not in {"tiktok", "mastodon", "bluesky"}:
         key = "channel_id" if platform == "youtube" else "asset_id"
         opts[key] = configured[platform]
     if platform in {"youtube", "tiktok"} and "visibility" not in opts:
         raise ValueError("Set options.visibility explicitly")
     raw = {**row, "video": str(folder / video), "options": opts}
-    if platform == "mastodon":
+    if platform in {"mastodon", "bluesky"}:
         tags = row.get("tags", [])
         if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
             raise ValueError("tags must be a list of strings")
         PostJob(
-            platform="mastodon",
+            platform=platform,
             video=raw["video"],
             caption=raw.get("caption", ""),
             title=raw.get("title", ""),

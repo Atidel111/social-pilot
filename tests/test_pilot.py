@@ -12,7 +12,7 @@ from social_pilot.gmail_client import GmailSource, scopes
 from social_pilot.intake import parse_upload
 from social_pilot.mail_source import Attachment, BadCommand
 from social_pilot.queue import Queue
-from social_pilot.worker import BrowserPublisher, drain, poll
+from social_pilot.worker import BrowserPublisher, UnifiedPublisher, drain, poll
 
 VIDEO = Attachment("demo.mp4", b"\x00\x00\x00\x18ftypmp42")
 JOB = {"video": VIDEO.filename, "platform": "youtube", "title": "شرح", "options": {"visibility": "private"}}
@@ -145,6 +145,51 @@ def test_mastodon_intake_pins_the_configured_account(tmp_path):
     parsed = parse_upload(pack(job), tmp_path, cfg)
     assert parsed[0]["platform"] == "mastodon"
     assert parsed[0]["options"] == {}
+
+
+def test_bluesky_intake_pins_the_configured_did(tmp_path):
+    cfg = Settings(
+        tmp_path,
+        bluesky_identifier="creator.bsky.social",
+        bluesky_app_password="secret",
+        bluesky_did="did:plc:abcdefghijklmnopqrstuvwx",
+    )
+    job = {"video": VIDEO.filename, "platform": "bluesky", "caption": "منشور"}
+    parsed = parse_upload(pack(job), tmp_path, cfg)
+    assert parsed[0]["platform"] == "bluesky"
+    assert parsed[0]["options"] == {}
+
+
+async def test_bluesky_live_queue_uses_verified_api_publisher(tmp_path):
+    did = "did:plc:abcdefghijklmnopqrstuvwx"
+    cfg = Settings(
+        tmp_path, live=True, bluesky_identifier="creator.bsky.social",
+        bluesky_app_password="secret", bluesky_did=did,
+    )
+    q = Queue(cfg.home)
+    poll(Mail(pack({"video": VIDEO.filename, "platform": "bluesky", "caption": "post"})), q, cfg)
+
+    class DirectPublisher:
+        async def ready(self, target):
+            return target == did
+
+        async def post(self, job):
+            assert job["platform"] == "bluesky"
+            return {"ok": True, "status": "published"}
+
+    class BlueskyAdapter:
+        def __init__(self):
+            self.publisher = DirectPublisher()
+
+        async def ready(self, target):
+            return await self.publisher.ready(target)
+
+        async def post(self, job):
+            return await self.publisher.post(job)
+
+    unified = UnifiedPublisher(None, object(), BlueskyAdapter())
+    assert await drain(q, cfg, unified) == 1
+    assert q.status()["counts"] == {"published": 1}
 
 
 def test_invalid_attachment_sets(tmp_path):

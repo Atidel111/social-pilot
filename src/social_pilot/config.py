@@ -26,6 +26,10 @@ class Settings:
     mastodon_instance: str = ""
     mastodon_access_token: str = ""
     mastodon_account_id: str = ""
+    bluesky_service_url: str = "https://bsky.social"
+    bluesky_identifier: str = ""
+    bluesky_app_password: str = ""
+    bluesky_did: str = ""
     llm_provider: str = "none"
     llm_api_key: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
@@ -65,6 +69,10 @@ class Settings:
             mastodon_instance=os.environ.get("SOCIAL_PILOT_MASTODON_INSTANCE", "").strip().rstrip("/"),
             mastodon_access_token=os.environ.get("SOCIAL_PILOT_MASTODON_ACCESS_TOKEN", "").strip(),
             mastodon_account_id=os.environ.get("SOCIAL_PILOT_MASTODON_ACCOUNT_ID", "").strip(),
+            bluesky_service_url=os.environ.get("SOCIAL_PILOT_BLUESKY_SERVICE_URL", "https://bsky.social").strip().rstrip("/"),
+            bluesky_identifier=os.environ.get("SOCIAL_PILOT_BLUESKY_IDENTIFIER", "").strip(),
+            bluesky_app_password=os.environ.get("SOCIAL_PILOT_BLUESKY_APP_PASSWORD", "").strip(),
+            bluesky_did=os.environ.get("SOCIAL_PILOT_BLUESKY_DID", "").strip(),
             llm_provider=os.environ.get("SOCIAL_PILOT_LLM_PROVIDER", "none").strip().lower(),
             llm_api_key=os.environ.get("SOCIAL_PILOT_LLM_API_KEY", "").strip(),
             llm_base_url=os.environ.get("SOCIAL_PILOT_LLM_BASE_URL", "https://api.openai.com/v1").strip(),
@@ -90,6 +98,15 @@ class Settings:
                 raise ValueError("SOCIAL_PILOT_MASTODON_INSTANCE must be an HTTPS instance origin")
             if not re.fullmatch(r"[0-9]{1,32}", settings.mastodon_account_id):
                 raise ValueError("Invalid configured Mastodon account ID")
+        bluesky_values = (settings.bluesky_identifier, settings.bluesky_app_password, settings.bluesky_did)
+        if any(bluesky_values) and not all(bluesky_values):
+            raise ValueError("Configure Bluesky identifier, app password and account DID together")
+        service = urlparse(settings.bluesky_service_url)
+        if (service.scheme != "https" or not service.hostname or service.username or service.password
+                or service.path not in {"", "/"} or service.query or service.fragment):
+            raise ValueError("SOCIAL_PILOT_BLUESKY_SERVICE_URL must be an HTTPS service origin")
+        if settings.bluesky_did and not re.fullmatch(r"did:(?:plc|web):[A-Za-z0-9._:%-]+", settings.bluesky_did):
+            raise ValueError("Invalid configured Bluesky DID")
         if settings.llm_provider not in LLM_PROVIDERS:
             raise ValueError(f"SOCIAL_PILOT_LLM_PROVIDER must be one of: {', '.join(sorted(LLM_PROVIDERS))}")
         if settings.llm_provider == "openai-compatible":

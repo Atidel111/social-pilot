@@ -131,7 +131,9 @@ def test_onboarding_stores_everything(tmp_path):
 def test_setup_checklist_flow(tmp_path):
     q = Queue(tmp_path)
     rows = checklist(q)
-    assert {r["platform"] for r in rows} == {"youtube", "tiktok", "instagram", "facebook", "mastodon"}
+    assert {r["platform"] for r in rows} == {
+        "youtube", "tiktok", "instagram", "facebook", "mastodon", "bluesky",
+    }
     first = rows[0]
     assert mark_done(q, first["platform"], first["step_index"])
     assert not mark_done(q, first["platform"], first["step_index"])  # idempotent
@@ -139,18 +141,19 @@ def test_setup_checklist_flow(tmp_path):
     assert reset_platform(q, first["platform"]) >= 1
     assert summary(q)[first["platform"]].startswith("0/")
     pin_steps = pins_ready(q)
-    assert set(pin_steps) == {"youtube", "tiktok", "facebook", "mastodon"} and not any(pin_steps.values())
+    assert set(pin_steps) == {"youtube", "tiktok", "facebook", "mastodon", "bluesky"} and not any(pin_steps.values())
 
 
 def test_seo_deterministic_respects_platform_limits(tmp_path):
     topic = "أفضل 5 أدوات ذكاء اصطناعي للطلاب " + "طويل " * 60
-    out = optimize(topic, ["youtube", "tiktok", "facebook"], Settings(tmp_path),
+    out = optimize(topic, ["youtube", "tiktok", "facebook", "bluesky"], Settings(tmp_path),
                    extra_keywords=["أدوات ذكاء اصطناعي", "ai tools"])
     yt = out["youtube"]
     assert yt["source"] == "heuristic"
     assert len(yt["title"]) <= 100 and len(yt["caption"]) <= 5000
     assert len(",".join(yt["tags"])) <= 500 and len(yt["tags"]) <= 15
     assert len(out["tiktok"]["hashtags"]) <= 5 and yt["title"] == _strip(yt["title"])
+    assert len(out["bluesky"]["caption"]) <= 300 and len(out["bluesky"]["hashtags"]) <= 8
     assert "<" not in yt["title"] and ">" not in yt["caption"]
 
 
