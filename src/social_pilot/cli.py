@@ -17,6 +17,7 @@ from social_publish_mcp.server import Service
 from .bluesky import BlueskyPublisher
 from .branding import BrandingError, generate_assets
 from .config import Settings
+from .doctor import run_doctor
 from .gmail_imap import GmailSource
 from .gmail_imap import authorize as authorize_gmail
 from .mastodon import MastodonPublisher
@@ -89,6 +90,10 @@ def main(argv: list[str] | None = None) -> int:
     subs = parser.add_subparsers(required=True, dest="command")
     for name in ("auth", "poll", "publish", "run", "status"):
         subs.add_parser(name)
+    doctor = subs.add_parser("doctor", help="Check configured or alternate LLM endpoints")
+    doctor.add_argument("--base-url", action="append", default=[], metavar="URL", help="Probe an additional endpoint")
+    doctor.add_argument("--model", help="Model to use for alternate endpoint probes")
+    doctor.add_argument("--api-key-env", metavar="NAME", help="Environment variable holding the alternate probe key")
     web = subs.add_parser("web", help="Open the private, local web dashboard")
     web.add_argument("--port", type=int, default=7860)
     dismiss = subs.add_parser("dismiss", help="Resolve a stopped or uncertain job without retrying it")
@@ -134,6 +139,8 @@ def main(argv: list[str] | None = None) -> int:
     seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
                          help="Fill empty title/tags and replace the caption on this queued job")
     args = parser.parse_args(argv)
+    if args.command == "doctor" and not args.base_url and (args.model is not None or args.api_key_env is not None):
+        parser.error("--model and --api-key-env require at least one --base-url")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if os.name == "posix":
         os.umask(0o077)
@@ -143,6 +150,8 @@ def main(argv: list[str] | None = None) -> int:
             from .web import serve_dashboard
 
             return serve_dashboard(cfg, args.port)
+        if args.command == "doctor":
+            return run_doctor(cfg, args.base_url, args.model, args.api_key_env)
         q = Queue(cfg.home)
         if args.command == "status":
             # json's default escaping also prevents control characters from acting on the terminal.
