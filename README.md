@@ -1,6 +1,6 @@
 # Social Pilot
 
-A unified, self-hosted social publishing application for YouTube, Facebook Pages and TikTok.
+A unified, self-hosted social publishing application for YouTube, Facebook Pages, TikTok and Mastodon.
 
 Social Pilot combines:
 
@@ -8,6 +8,7 @@ Social Pilot combines:
 - A durable SQLite queue with explicit review states
 - A bilingual loopback-only Flask dashboard
 - Browser publishing through the vendored Social Publish MCP engine
+- Mastodon video publishing through its documented REST API
 - Local REST API endpoints for status, jobs, platform configuration and validation
 - Brand, niche, SEO and YouTube channel setup workflows
 
@@ -23,7 +24,7 @@ social-pilot web
 
 Open `http://127.0.0.1:7860`.
 
-Live publishing is disabled unless `SOCIAL_PILOT_LIVE=1`, `SOCIAL_PILOT_LIVE_AFTER` is set, and the exact platform targets are pinned. Browser publishing still depends on the platform sessions and Chrome extension prepared by the application.
+Live publishing is disabled unless `SOCIAL_PILOT_LIVE=1`, `SOCIAL_PILOT_LIVE_AFTER` is set, and the exact platform targets are pinned. Browser publishing still depends on the platform sessions and Chrome extension prepared by the application. Mastodon additionally requires an HTTPS instance, a scoped access token and the account ID, configured in `.env`.
 
 ## REST API
 
@@ -36,6 +37,8 @@ All API routes are local and require the dashboard owner session:
 - `POST /api/v1/jobs/{id}/dismiss`
 
 `POST /api/v1/validate` accepts `{"jobs":[...]}` and performs the same job validation used by the publishing engine.
+
+Mastodon publishing uses the instance API, not browser selectors. Create a token on your chosen instance with `read:accounts`, `write:media` and `write:statuses`; keep it in `SOCIAL_PILOT_MASTODON_ACCESS_TOKEN`, never in a manifest. Posts are pinned to the configured account and ambiguous writes go to review without automatic retry.
 
 ## License
 

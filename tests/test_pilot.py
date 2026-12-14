@@ -134,6 +134,19 @@ def test_csv_and_duplicates(tmp_path):
         parse_upload(pack(JOB, JOB), folder, Settings(tmp_path))
 
 
+def test_mastodon_intake_pins_the_configured_account(tmp_path):
+    cfg = Settings(
+        tmp_path,
+        mastodon_instance="https://mastodon.example",
+        mastodon_access_token="secret",
+        mastodon_account_id="123456789012345",
+    )
+    job = {"video": VIDEO.filename, "platform": "mastodon", "caption": "منشور"}
+    parsed = parse_upload(pack(job), tmp_path, cfg)
+    assert parsed[0]["platform"] == "mastodon"
+    assert parsed[0]["options"] == {}
+
+
 def test_invalid_attachment_sets(tmp_path):
     command = pack(JOB)
     for batch in [command + [VIDEO], [command[0], Attachment(VIDEO.filename, b"bad")],

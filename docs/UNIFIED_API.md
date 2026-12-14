@@ -35,3 +35,5 @@ Content-Type: application/json
 ```
 
 The response contains `valid` and a list of `problems`.
+
+Mastodon jobs use `"platform":"mastodon"` with a local video path and caption. Configure the instance origin, scoped access token and numeric account ID through the three `SOCIAL_PILOT_MASTODON_*` environment variables. Mastodon publishing uses the instance API; it does not simulate browser activity or bypass instance policies.

@@ -80,7 +80,7 @@
 <section id="checklist" class="block">
  <div class="section-top"><div><p class="eyebrow">04 / {{ t('ACCOUNT SETUP', 'إعداد الحسابات') }}</p><h2>{{ t('Setup checklist', 'قائمة الإعداد') }}</h2></div></div>
  <p>{{ t('Create each account yourself. Tick each step when it is done. A tick does not by itself verify an account.', 'أنشئ كل حساب بنفسك، ثم علّم الخطوات المكتملة. علامة الصح لا تعني التحقق من الحساب.') }}</p>
- <div class="checklist-grid">{% for platform,title in [('youtube','YouTube'),('tiktok','TikTok'),('instagram','Instagram'),('facebook','Facebook')] %}
+ <div class="checklist-grid">{% for platform,title in [('youtube','YouTube'),('tiktok','TikTok'),('instagram','Instagram'),('facebook','Facebook'),('mastodon','Mastodon')] %}
   {% set rows = steps|selectattr('platform','equalto',platform)|list %}
   <details class="card" id="check-{{ platform }}" {% if platform == 'youtube' %}open{% endif %}>
    <summary><b>{{ title }}</b><span class="pill">{{ rows|selectattr('done')|list|length }}/{{ rows|length }}</span></summary>

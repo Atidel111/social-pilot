@@ -16,13 +16,16 @@ from social_publish_mcp.server import Service
 from .config import Settings
 from .intake import parse_upload
 from .mail_source import BadCommand, MailSource
+from .mastodon import MastodonPublisher
+from .mastodon import validate_job as validate_mastodon_job
 from .queue import Queue
 
 LOG = logging.getLogger(__name__)
 
 
 def targets(cfg: Settings) -> dict[str, str]:
-    return {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok}
+    return {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok,
+            "mastodon": cfg.mastodon_account_id}
 
 
 def poll(source: MailSource, q: Queue, cfg: Settings) -> int:
@@ -94,6 +97,24 @@ class BrowserPublisher:
         return result
 
 
+class UnifiedPublisher:
+    def __init__(self, browser: BrowserPublisher | None, mastodon: MastodonPublisher):
+        self.browser = browser
+        self.mastodon = mastodon
+
+    async def ready(self, platform: str, target: str) -> bool:
+        if platform == "mastodon":
+            return await self.mastodon.ready(target)
+        return self.browser is not None and await self.browser.ready(platform, target)
+
+    async def post(self, job: dict) -> dict:
+        if job["platform"] == "mastodon":
+            return await self.mastodon.post(job)
+        if self.browser is None:
+            raise RuntimeError("Browser publishing is not configured")
+        return await self.browser.post(job)
+
+
 def _check_media(job: dict, cfg: Settings) -> bool:
     path = Path(job["video"])
     return (path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(cfg.home / "media"))
@@ -109,7 +130,12 @@ async def drain(q: Queue, cfg: Settings, publisher: Publisher | None, limit: int
         if row["live"] and (not cfg.live or publisher is None or not target or targets(cfg)[platform] != target):
             LOG.warning("Job %s is waiting for its original live target configuration", key)
             break
-        issues = validate(job_from_dict(job)) if _check_media(job, cfg) else ["Staged video missing or unsafe"]
+        if not _check_media(job, cfg):
+            issues = ["Staged video missing or unsafe"]
+        elif platform == "mastodon":
+            issues = validate_mastodon_job(job)
+        else:
+            issues = validate(job_from_dict(job))
         if not issues and row["live"] and publisher is not None and not await publisher.ready(platform, target):
             LOG.warning("Job %s is waiting for a verified %s session", key, platform)
             break

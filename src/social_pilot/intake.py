@@ -6,12 +6,14 @@ import re
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from social_publish_mcp.runner import duplicate_problems, job_from_dict, validate
+from social_publish_mcp.models import PostJob
+from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
 from social_publish_mcp.server import load_jobs_csv
 
 from .config import Settings
 from .gmail_client import MAX_BYTES, MAX_MANIFEST_BYTES
 from .mail_source import Attachment, BadCommand
+from .mastodon import validate_job as validate_mastodon_job
 
 VIDEO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.(mp4|mov)", re.IGNORECASE)
 KEYS = {"video", "platform", "title", "caption", "schedule_at", "tags", "options"}
@@ -19,6 +21,7 @@ OPTION_TYPES = {
     "youtube": {"visibility": str, "made_for_kids": bool, "altered_content": bool},
     "facebook": {"allow_remix": bool},
     "tiktok": {"visibility": str, "ai_generated": bool, "allow_comments": bool},
+    "mastodon": {},
 }
 
 
@@ -79,8 +82,24 @@ def parse_upload(parts: list[Attachment], folder: Path, cfg: Settings) -> list[d
     for name, content in files.items():
         with (folder / name).open("xb") as out:
             out.write(content)
-    parsed = [job_from_dict(job) for job in jobs]
-    problems = [f"Job {i}: {problem}" for i, job in enumerate(parsed, 1) for problem in validate(job)]
+    parsed = []
+    problems = []
+    for i, job in enumerate(jobs, 1):
+        if job["platform"] == "mastodon":
+            parsed_job = PostJob(
+                platform="mastodon",
+                video=job["video"],
+                caption=job.get("caption", ""),
+                title=job.get("title", ""),
+                tags=job.get("tags", []),
+                schedule_at=parse_time(job.get("schedule_at")),
+                options=job.get("options", {}),
+            )
+            problems.extend(f"Job {i}: {problem}" for problem in validate_mastodon_job(job))
+        else:
+            parsed_job = job_from_dict(job)
+            problems.extend(f"Job {i}: {problem}" for problem in validate(parsed_job))
+        parsed.append(parsed_job)
     problems += duplicate_problems(parsed)
     if problems:
         raise BadCommand("; ".join(problems)[:2000])
@@ -98,19 +117,34 @@ def _job(row, files: dict, folder: Path, cfg: Settings) -> dict:
         raise ValueError("video must match an attached filename exactly")
     platform = row.get("platform")
     if platform not in OPTION_TYPES:
-        raise ValueError("platform must be youtube, facebook or tiktok")
+        raise ValueError("platform must be youtube, facebook, tiktok or mastodon")
     opts = row.get("options", {})
     if not isinstance(opts, dict) or any(type(v) is not OPTION_TYPES[platform].get(k) for k, v in opts.items()):
         raise ValueError("Unsupported platform option or option type")
-    configured = {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok}
+    configured = {"youtube": cfg.youtube, "facebook": cfg.facebook, "tiktok": cfg.tiktok,
+                  "mastodon": cfg.mastodon_account_id if cfg.mastodon_access_token else ""}
     if cfg.live and not configured[platform]:
         raise ValueError("Platform is not enabled and pinned in the operator configuration")
     opts = dict(opts)
-    if configured[platform] and platform != "tiktok":
+    if configured[platform] and platform not in {"tiktok", "mastodon"}:
         key = "channel_id" if platform == "youtube" else "asset_id"
         opts[key] = configured[platform]
     if platform in {"youtube", "tiktok"} and "visibility" not in opts:
         raise ValueError("Set options.visibility explicitly")
     raw = {**row, "video": str(folder / video), "options": opts}
-    job_from_dict(raw)  # validate tag and date types before writing files
+    if platform == "mastodon":
+        tags = row.get("tags", [])
+        if not isinstance(tags, list) or any(not isinstance(tag, str) for tag in tags):
+            raise ValueError("tags must be a list of strings")
+        PostJob(
+            platform="mastodon",
+            video=raw["video"],
+            caption=raw.get("caption", ""),
+            title=raw.get("title", ""),
+            tags=tags,
+            schedule_at=parse_time(row.get("schedule_at")),
+            options=opts,
+        )
+    else:
+        job_from_dict(raw)  # validate tag and date types before writing files
     return raw

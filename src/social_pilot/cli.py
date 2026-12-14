@@ -16,12 +16,13 @@ from social_publish_mcp.server import Service
 from .branding import BrandingError, generate_assets
 from .config import Settings
 from .gmail_client import GmailSource, authorize
+from .mastodon import MastodonPublisher
 from .niche import NicheAnswers, choose_niche, proposal_dict
 from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
 from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
-from .worker import BrowserPublisher, drain, poll
+from .worker import BrowserPublisher, UnifiedPublisher, drain, poll
 from .youtube_setup import SetupError, setup, setup_status
 
 LOG = logging.getLogger(__name__)
@@ -36,7 +37,8 @@ async def operate(command: str, q: Queue, cfg: Settings) -> int:
     service = Service() if cfg.live else None
     if service is not None:
         await service.start()
-    publisher = BrowserPublisher(service) if service is not None else None
+    browser = BrowserPublisher(service) if service is not None else None
+    publisher = UnifiedPublisher(browser, MastodonPublisher(cfg)) if cfg.live else None
     try:
         if command == "publish":
             print(f"Jobs handled: {await drain(q, cfg, publisher)}")
@@ -101,10 +103,10 @@ def main(argv: list[str] | None = None) -> int:
     setup_subs = setup_cmd.add_subparsers(required=True, dest="setup_command")
     setup_subs.add_parser("list")
     done_cmd = setup_subs.add_parser("done")
-    done_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    done_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook", "mastodon"])
     done_cmd.add_argument("step", type=int)
     reset_cmd = setup_subs.add_parser("reset")
-    reset_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook"])
+    reset_cmd.add_argument("platform", choices=["youtube", "tiktok", "instagram", "facebook", "mastodon"])
     subs.add_parser("brandassets", help="Generate the channel logo and banner from the brand kit")
     youtube_cmd = subs.add_parser("youtube-setup", help="Preview or apply brand metadata on an owned YouTube channel")
     yt_action = youtube_cmd.add_mutually_exclusive_group()
@@ -113,8 +115,8 @@ def main(argv: list[str] | None = None) -> int:
     yt_action.add_argument("--status", action="store_true", help="Show the last recorded setup result without network access")
     seo_cmd = subs.add_parser("seo", help="Draft search metadata for a video topic")
     seo_cmd.add_argument("topic")
-    seo_cmd.add_argument("--platforms", default="youtube,tiktok,facebook",
-                         help="Comma-separated: youtube,tiktok,facebook")
+    seo_cmd.add_argument("--platforms", default="youtube,tiktok,facebook,mastodon",
+                         help="Comma-separated: youtube,tiktok,facebook,mastodon")
     seo_cmd.add_argument("--keywords", default="", help="Extra comma-separated keywords (primary first)")
     seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
                          help="Fill empty title/tags and replace the caption on this queued job")

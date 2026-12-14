@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.0
+
+- Added opt-in Mastodon video publishing through the instance's documented REST API, with pinned account identity, scoped-token configuration and media-processing confirmation.
+- Added Mastodon job validation and platform reporting. No UI scraping, human-behavior emulation or automatic retry after uncertain writes.
+
 ## 0.7.0
 
 - Vendored the Social Publish MCP engine into Social Pilot and removed the pinned Git dependency.

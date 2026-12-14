@@ -229,7 +229,9 @@ def test_unified_api_is_owner_session_bound(app, cfg):
 
     platforms = get(c, "/api/v1/platforms")
     assert platforms.status_code == 200
-    assert {item["name"] for item in platforms.get_json()["platforms"]} == {"youtube", "facebook", "tiktok"}
+    assert {item["name"] for item in platforms.get_json()["platforms"]} == {
+        "youtube", "facebook", "tiktok", "mastodon",
+    }
 
     invalid = c.post("/api/v1/validate", json={"jobs": [{"platform": "unknown"}]}, base_url=BASE)
     assert invalid.status_code in {400, 200}
@@ -237,6 +239,32 @@ def test_unified_api_is_owner_session_bound(app, cfg):
 
     result = c.post("/api/v1/jobs/1/dismiss", base_url=BASE)
     assert result.status_code == 409
+
+
+def test_mastodon_platform_api_never_exposes_access_token(cfg):
+    configured = replace(
+        cfg,
+        mastodon_instance="https://mastodon.example",
+        mastodon_access_token="private-token-value",
+        mastodon_account_id="123456789012345",
+    )
+    app = web.create_app(configured, secret="test-secret")
+    client = app.test_client()
+    sign_in(client)
+
+    response = get(client, "/api/v1/platforms")
+    assert response.status_code == 200
+    mastodon = next(item for item in response.get_json()["platforms"] if item["name"] == "mastodon")
+    assert mastodon == {"name": "mastodon", "configured": True, "target": "123456789012345"}
+    assert b"private-token-value" not in response.data
+
+    invalid = client.post(
+        "/api/v1/validate",
+        json={"jobs": [{"platform": "mastodon", "video": "/missing.mp4", "caption": "post"}]},
+        base_url=BASE,
+    )
+    assert invalid.status_code == 200
+    assert invalid.get_json()["valid"] is False
 
 
 def test_owner_cannot_be_changed_in_place(cfg):

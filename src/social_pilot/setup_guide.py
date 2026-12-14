@@ -45,6 +45,14 @@ STEPS: dict[str, list[tuple[str, str]]] = {
         ("pin: copy the Page/Business asset ID into SOCIAL_PILOT_FACEBOOK_ASSET_ID",
          "pin: انسخ معرّف الصفحة/الأصل التجاري إلى SOCIAL_PILOT_FACEBOOK_ASSET_ID"),
     ],
+    "mastodon": [
+        ("Choose a Mastodon instance and create your account there",
+         "اختر خادماً في Mastodon وأنشئ حسابك عليه"),
+        ("Create an access token with read:accounts, write:media and write:statuses scopes",
+         "أنشئ رمز وصول بصلاحيات read:accounts وwrite:media وwrite:statuses"),
+        ("pin: set the HTTPS instance origin, access token and account ID in the SOCIAL_PILOT_MASTODON_* environment variables",
+         "pin: اضبط عنوان الخادم HTTPS ورمز الوصول ومعرّف الحساب في متغيرات SOCIAL_PILOT_MASTODON_*"),
+    ],
 }
 
 

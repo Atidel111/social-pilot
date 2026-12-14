@@ -131,7 +131,7 @@ def test_onboarding_stores_everything(tmp_path):
 def test_setup_checklist_flow(tmp_path):
     q = Queue(tmp_path)
     rows = checklist(q)
-    assert {r["platform"] for r in rows} == {"youtube", "tiktok", "instagram", "facebook"}
+    assert {r["platform"] for r in rows} == {"youtube", "tiktok", "instagram", "facebook", "mastodon"}
     first = rows[0]
     assert mark_done(q, first["platform"], first["step_index"])
     assert not mark_done(q, first["platform"], first["step_index"])  # idempotent
@@ -139,7 +139,7 @@ def test_setup_checklist_flow(tmp_path):
     assert reset_platform(q, first["platform"]) >= 1
     assert summary(q)[first["platform"]].startswith("0/")
     pin_steps = pins_ready(q)
-    assert set(pin_steps) == {"youtube", "tiktok", "facebook"} and not any(pin_steps.values())
+    assert set(pin_steps) == {"youtube", "tiktok", "facebook", "mastodon"} and not any(pin_steps.values())
 
 
 def test_seo_deterministic_respects_platform_limits(tmp_path):

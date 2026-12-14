@@ -15,13 +15,14 @@ from pathlib import Path
 
 from .niche import NicheProposal
 
-PLATFORMS = ("youtube", "tiktok", "instagram", "facebook")
+PLATFORMS = ("youtube", "tiktok", "instagram", "facebook", "mastodon")
 
 _HANDLE_RULES = {
     # (min, max, allowed pattern); based on each platform's public handle/username rules
     "youtube": (3, 30, re.compile(r"[a-z0-9._-]+")),
     "tiktok": (2, 24, re.compile(r"[a-z0-9._]+")),
     "instagram": (1, 30, re.compile(r"[a-z0-9._]+")),
+    "mastodon": (1, 30, re.compile(r"[a-z0-9._-]+")),
 }
 _FACEBOOK_NAME = (5, 75)
 

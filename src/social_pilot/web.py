@@ -16,12 +16,14 @@ from filelock import FileLock, Timeout
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from google_auth_oauthlib.flow import Flow
 
-from social_publish_mcp.runner import duplicate_problems, job_from_dict, validate
+from social_publish_mcp.models import PostJob
+from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
 
 from . import __version__
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
 from .gmail_client import requested_scopes, save_authorization
+from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
 from .queue import Queue
@@ -383,6 +385,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 "youtube": cfg.youtube,
                 "facebook": cfg.facebook,
                 "tiktok": cfg.tiktok,
+                "mastodon": cfg.mastodon_account_id,
             },
             "queue": q.status(job_labels=True),
         })
@@ -403,10 +406,28 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         if not isinstance(body, dict) or not isinstance(body.get("jobs"), list):
             return jsonify({"error": "JSON body must contain a jobs array"}), 400
         try:
-            jobs = [job_from_dict(job) for job in body["jobs"]]
+            jobs = [
+                PostJob(
+                    platform="mastodon",
+                    video=job["video"],
+                    caption=job.get("caption", ""),
+                    title=job.get("title", ""),
+                    tags=job.get("tags", []),
+                    schedule_at=parse_time(job.get("schedule_at")),
+                    options=job.get("options", {}),
+                ) if isinstance(job, dict) and job.get("platform") == "mastodon" else job_from_dict(job)
+                for job in body["jobs"]
+            ]
         except (KeyError, TypeError, ValueError) as exc:
             return jsonify({"valid": False, "problems": [str(exc)]}), 400
-        problems = [f"Job {i}: {problem}" for i, job in enumerate(jobs, 1) for problem in validate(job)]
+        problems = [
+            f"Job {i}: {problem}"
+            for i, job in enumerate(jobs, 1)
+            for problem in (
+                validate_mastodon_job({"video": job.video, "caption": job.caption, "options": job.options})
+                if job.platform == "mastodon" else validate(job)
+            )
+        ]
         problems += duplicate_problems(jobs)
         return jsonify({"valid": not problems, "problems": problems})
 
@@ -417,6 +438,8 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 {"name": "youtube", "configured": bool(cfg.youtube), "target": cfg.youtube},
                 {"name": "facebook", "configured": bool(cfg.facebook), "target": cfg.facebook},
                 {"name": "tiktok", "configured": bool(cfg.tiktok), "target": cfg.tiktok},
+                {"name": "mastodon", "configured": bool(cfg.mastodon_account_id),
+                 "target": cfg.mastodon_account_id},
             ]
         })
 
