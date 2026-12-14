@@ -27,6 +27,16 @@ def _host(base_url: str) -> str:
         return "unknown"
 
 
+def _secure_base_url(base_url: str) -> bool:
+    try:
+        parsed = urlsplit(base_url)
+    except ValueError:
+        return False
+    return bool(parsed.hostname) and (
+        parsed.scheme == "https" or parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    )
+
+
 def _safe_text(value: str, api_key: str) -> str:
     value = value.replace("\r", " ").replace("\n", " ")
     return value.replace(api_key, "[redacted]") if api_key else value
@@ -60,6 +70,8 @@ def probe_endpoint(
     api_key_env: str | None = None,
 ) -> ProbeResult:
     host = _host(base_url)
+    if not _secure_base_url(base_url):
+        return ProbeResult(host, model, 0, False, "check SOCIAL_PILOT_LLM_BASE_URL and network")
     if not api_key:
         key_source = api_key_env or "SOCIAL_PILOT_LLM_API_KEY"
         return ProbeResult(host, model, 0, False, f"set {key_source}")
