@@ -91,9 +91,15 @@ def main(argv: list[str] | None = None) -> int:
     for name in ("auth", "poll", "publish", "run", "status"):
         subs.add_parser(name)
     doctor = subs.add_parser("doctor", help="Check configured or alternate LLM endpoints")
-    doctor.add_argument("--base-url", action="append", default=[], metavar="URL", help="Probe an additional endpoint")
-    doctor.add_argument("--model", help="Model to use for alternate endpoint probes")
-    doctor.add_argument("--api-key-env", metavar="NAME", help="Environment variable holding the alternate probe key")
+    doctor.add_argument(
+        "--base-url", action="append", default=[], metavar="URL",
+        help="Probe an additional endpoint; pair with one --model and --api-key-env",
+    )
+    doctor.add_argument("--model", action="append", default=[], metavar="NAME", help="Model for each --base-url probe")
+    doctor.add_argument(
+        "--api-key-env", action="append", default=[], metavar="NAME",
+        help="Environment variable holding each alternate probe's API key",
+    )
     web = subs.add_parser("web", help="Open the private, local web dashboard")
     web.add_argument("--port", type=int, default=7860)
     dismiss = subs.add_parser("dismiss", help="Resolve a stopped or uncertain job without retrying it")
@@ -139,8 +145,11 @@ def main(argv: list[str] | None = None) -> int:
     seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
                          help="Fill empty title/tags and replace the caption on this queued job")
     args = parser.parse_args(argv)
-    if args.command == "doctor" and not args.base_url and (args.model is not None or args.api_key_env is not None):
-        parser.error("--model and --api-key-env require at least one --base-url")
+    if args.command == "doctor":
+        if len(args.base_url) != len(args.model) or len(args.base_url) != len(args.api_key_env):
+            parser.error("each --base-url requires one --model and one --api-key-env, in matching order")
+        if any(not value.strip() for value in args.base_url + args.model + args.api_key_env):
+            parser.error("--base-url, --model, and --api-key-env values must not be empty")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     if os.name == "posix":
         os.umask(0o077)

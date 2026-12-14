@@ -18,6 +18,7 @@ class ProbeResult:
     latency_ms: int
     reachable: bool
     next_action: str = ""
+    probed: bool = True
 
 
 def _host(base_url: str) -> str:
@@ -42,7 +43,7 @@ def _safe_text(value: str, api_key: str) -> str:
     return value.replace(api_key, "[redacted]") if api_key else value
 
 
-def _failure_action(exc: Exception) -> str:
+def _failure_action(exc: Exception, api_key_env: str | None = None) -> str:
     if isinstance(exc, urllib.error.HTTPError):
         status = exc.code
     elif isinstance(exc, LLMError):
@@ -50,7 +51,7 @@ def _failure_action(exc: Exception) -> str:
     else:
         status = None
     if status in {401, 403}:
-        return "check SOCIAL_PILOT_LLM_API_KEY"
+        return f"check {api_key_env or 'SOCIAL_PILOT_LLM_API_KEY'}"
     if status in {404, 422}:
         return "check SOCIAL_PILOT_LLM_MODEL"
     if isinstance(exc, TimeoutError) or (
@@ -71,10 +72,9 @@ def probe_endpoint(
 ) -> ProbeResult:
     host = _host(base_url)
     if not _secure_base_url(base_url):
-        return ProbeResult(host, model, 0, False, "check SOCIAL_PILOT_LLM_BASE_URL and network")
+        return ProbeResult(host, model, 0, False, "check SOCIAL_PILOT_LLM_BASE_URL and network", probed=False)
     if not api_key:
-        key_source = api_key_env or "SOCIAL_PILOT_LLM_API_KEY"
-        return ProbeResult(host, model, 0, False, f"set {key_source}")
+        return ProbeResult(host, model, 0, False, f"set {api_key_env}", probed=False)
     probe_cfg = replace(
         cfg,
         llm_provider="openai-compatible",
@@ -106,7 +106,7 @@ def probe_endpoint(
         if isinstance(exc, (ValueError, KeyError, IndexError, TypeError)) and not isinstance(exc, LLMError):
             action = "provider is not fully OpenAI-compatible"
         else:
-            action = _failure_action(exc)
+            action = _failure_action(exc, api_key_env)
         return ProbeResult(host, model, latency_ms, False, action)
     return ProbeResult(host, model, round((time.monotonic() - started) * 1000), True)
 
@@ -114,8 +114,8 @@ def probe_endpoint(
 def run_doctor(
     cfg: Settings,
     base_urls: list[str],
-    model: str | None,
-    api_key_env: str | None,
+    models: list[str],
+    api_key_envs: list[str],
 ) -> int:
     if cfg.llm_provider == "none" and not base_urls:
         print(
@@ -127,9 +127,10 @@ def run_doctor(
     probes: list[tuple[str, str, str, str | None]] = []
     if cfg.llm_provider == "openai-compatible":
         probes.append((cfg.llm_base_url, cfg.llm_model, cfg.llm_api_key, None))
-    probe_model = model or cfg.llm_model
-    probe_key = cfg.llm_api_key if api_key_env is None else os.environ.get(api_key_env, "")
-    probes.extend((base_url, probe_model, probe_key, api_key_env) for base_url in base_urls)
+    probes.extend(
+        (base_url, probe_model, os.environ.get(key_env, ""), key_env)
+        for base_url, probe_model, key_env in zip(base_urls, models, api_key_envs, strict=True)
+    )
 
     all_reachable = True
     for base_url, probe_model, probe_key, key_env in probes:
@@ -138,7 +139,8 @@ def run_doctor(
         model_text = _safe_text(result.model, probe_key)
         action_text = _safe_text(result.next_action, probe_key)
         line = (
-            f"LLM probe: reachable={'yes' if result.reachable else 'no'} host={host_text} "
+            f"LLM probe: probed={'yes' if result.probed else 'no'} "
+            f"reachable={'yes' if result.reachable else 'no'} host={host_text} "
             f"model={model_text} latency_ms={result.latency_ms}"
         )
         if action_text:
