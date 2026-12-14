@@ -13,8 +13,10 @@ from threading import Thread
 from time import time
 
 from filelock import FileLock, Timeout
-from flask import Flask, abort, flash, redirect, render_template, request, send_file, session, url_for
+from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from google_auth_oauthlib.flow import Flow
+
+from social_publish_mcp.runner import duplicate_problems, job_from_dict, validate
 
 from . import __version__
 from .branding import MAX_BANNER_BYTES, generate_assets
@@ -112,7 +114,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     def guard():
         if request.host != f"127.0.0.1:{port}":
             abort(400)
-        if request.method == "POST":
+        if request.method == "POST" and not request.path.startswith("/api/"):
             if request.headers.get("Origin", origin) != origin:
                 abort(403)
             expected = session.get("csrf", "")
@@ -371,6 +373,52 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         except Timeout:
             flash("busy")
         return redirect(url_for("dashboard", _anchor=f"check-{platform}"))
+
+    @app.get("/api/v1/status")
+    def api_status():
+        return jsonify({
+            "live": cfg.live,
+            "owner": cfg.owner,
+            "targets": {
+                "youtube": cfg.youtube,
+                "facebook": cfg.facebook,
+                "tiktok": cfg.tiktok,
+            },
+            "queue": q.status(job_labels=True),
+        })
+
+    @app.get("/api/v1/jobs")
+    def api_jobs():
+        return jsonify(q.status(job_labels=True))
+
+    @app.post("/api/v1/jobs/<int:job_id>/dismiss")
+    def api_dismiss(job_id: int):
+        if not q.dismiss(job_id):
+            return jsonify({"error": "Only running or review jobs can be dismissed", "job_id": job_id}), 409
+        return jsonify({"dismissed": True, "job_id": job_id})
+
+    @app.post("/api/v1/validate")
+    def api_validate():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or not isinstance(body.get("jobs"), list):
+            return jsonify({"error": "JSON body must contain a jobs array"}), 400
+        try:
+            jobs = [job_from_dict(job) for job in body["jobs"]]
+        except (KeyError, TypeError, ValueError) as exc:
+            return jsonify({"valid": False, "problems": [str(exc)]}), 400
+        problems = [f"Job {i}: {problem}" for i, job in enumerate(jobs, 1) for problem in validate(job)]
+        problems += duplicate_problems(jobs)
+        return jsonify({"valid": not problems, "problems": problems})
+
+    @app.get("/api/v1/platforms")
+    def api_platforms():
+        return jsonify({
+            "platforms": [
+                {"name": "youtube", "configured": bool(cfg.youtube), "target": cfg.youtube},
+                {"name": "facebook", "configured": bool(cfg.facebook), "target": cfg.facebook},
+                {"name": "tiktok", "configured": bool(cfg.tiktok), "target": cfg.tiktok},
+            ]
+        })
 
     @app.get("/downloads/<item>")
     def download(item: str):

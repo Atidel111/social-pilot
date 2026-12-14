@@ -1690,8 +1690,10 @@ dependencies = [
     { name = "google-auth-httplib2" },
     { name = "google-auth-oauthlib" },
     { name = "httplib2" },
-    { name = "social-publish-mcp" },
+    { name = "mcp" },
     { name = "waitress" },
+    { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
 
 [package.optional-dependencies]
@@ -1710,23 +1712,14 @@ requires-dist = [
     { name = "google-auth-httplib2", specifier = ">=0.2" },
     { name = "google-auth-oauthlib", specifier = ">=1.2" },
     { name = "httplib2", specifier = ">=0.22" },
+    { name = "mcp", specifier = ">=1.10,<2" },
     { name = "pytest", marker = "extra == 'dev'", specifier = ">=8" },
     { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.23" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
-    { name = "social-publish-mcp", git = "https://github.com/Atidel111/social-publish-mcp.git?rev=aaf5a41293d43209137d1f22fd01d7f50822a573" },
     { name = "waitress", specifier = ">=3.0.2,<4" },
+    { name = "websockets", specifier = ">=13" },
 ]
 provides-extras = ["dev"]
-
-[[package]]
-name = "social-publish-mcp"
-version = "0.3.0"
-source = { git = "https://github.com/Atidel111/social-publish-mcp.git?rev=aaf5a41293d43209137d1f22fd01d7f50822a573#aaf5a41293d43209137d1f22fd01d7f50822a573" }
-dependencies = [
-    { name = "mcp" },
-    { name = "websockets", version = "16.1.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "websockets", version = "17.4", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
-]
 
 [[package]]
 name = "sse-starlette"

@@ -1,0 +1,37 @@
+# Unified Local API
+
+The Social Pilot API is a loopback-only control surface. It uses the same signed-in owner session as the dashboard.
+
+## Status
+
+```http
+GET /api/v1/status
+```
+
+Returns live mode, pinned targets and queue data.
+
+## Jobs
+
+```http
+GET /api/v1/jobs
+POST /api/v1/jobs/42/dismiss
+```
+
+Dismissal is allowed only for `running` or `review` jobs. Dismissed jobs are not retried.
+
+## Platforms
+
+```http
+GET /api/v1/platforms
+```
+
+## Validate
+
+```http
+POST /api/v1/validate
+Content-Type: application/json
+
+{"jobs":[{"video":"example.mp4","platform":"youtube","title":"Title","caption":"Caption","options":{"visibility":"public"}}]}
+```
+
+The response contains `valid` and a list of `problems`.

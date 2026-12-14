@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "social-pilot"
 dynamic = ["version"]
-description = "Self-hosted platform that turns your Gmail inbox into the command channel for social-publish-mcp: email a video, it gets validated, queued and published to YouTube, Facebook and TikTok"
+description = "Unified, self-hosted social publishing platform: Gmail intake, REST API, durable queue and YouTube/Facebook/TikTok publishing"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
@@ -13,8 +13,9 @@ requires-python = ">=3.10"
 keywords = ["gmail", "gmail-api", "social-media", "scheduler", "publishing", "youtube", "facebook", "tiktok",
             "self-hosted", "automation", "mcp"]
 dependencies = [
-    # the publishing engine + validation logic, pinned to the reviewed commit
-    "social-publish-mcp @ git+https://github.com/Atidel111/social-publish-mcp.git@aaf5a41293d43209137d1f22fd01d7f50822a573",
+    # The publishing engine is vendored into this distribution.
+    "mcp>=1.10,<2",
+    "websockets>=13",
     # the Gmail layer: Google's official API client (imported lazily, only needed for the real Gmail source)
     "google-api-python-client>=2.100",
     "google-auth-oauthlib>=1.2",
@@ -36,6 +37,7 @@ Changelog = "https://github.com/Atidel111/social-pilot/blob/main/CHANGELOG.md"
 
 [project.scripts]
 social-pilot = "social_pilot.cli:main"
+social-pilot-mcp = "social_publish_mcp.server:main"
 
 [tool.hatch.metadata]
 allow-direct-references = true
@@ -44,10 +46,14 @@ allow-direct-references = true
 path = "src/social_pilot/__init__.py"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/social_pilot"]
+packages = ["src/social_pilot", "src/social_publish_mcp"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"extension" = "social_publish_mcp/extension"
+"skill" = "social_publish_mcp/skill"
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "docs", "README.md", "README.ar.md", "LICENSE", "CHANGELOG.md"]
+include = ["src", "tests", "docs", "extension", "skill", "README.md", "LICENSE", "CHANGELOG.md"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

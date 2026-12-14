@@ -206,6 +206,39 @@ def test_setup_lock_keeps_status_responsive(app, cfg):
     assert b"Setup stopped before it finished" in get(c, "/dashboard").data
 
 
+def test_unified_api_is_owner_session_bound(app, cfg):
+    c = app.test_client()
+    assert get(c, "/api/v1/status").location == "/"
+
+    sign_in(c)
+    q = Queue(cfg.home)
+    q.record("api-test", "accepted", "1 job(s)", jobs=[{
+        "platform": "youtube",
+        "title": "API title",
+        "caption": "API caption",
+    }])
+
+    status = get(c, "/api/v1/status")
+    assert status.status_code == 200
+    assert status.get_json()["targets"]["youtube"] == CHANNEL
+    assert status.get_json()["queue"]["counts"]
+
+    jobs = get(c, "/api/v1/jobs")
+    assert jobs.status_code == 200
+    assert jobs.get_json()["jobs"][0]["title"] == "API title"
+
+    platforms = get(c, "/api/v1/platforms")
+    assert platforms.status_code == 200
+    assert {item["name"] for item in platforms.get_json()["platforms"]} == {"youtube", "facebook", "tiktok"}
+
+    invalid = c.post("/api/v1/validate", json={"jobs": [{"platform": "unknown"}]}, base_url=BASE)
+    assert invalid.status_code in {400, 200}
+    assert invalid.get_json()["valid"] is False or "problems" in invalid.get_json()
+
+    result = c.post("/api/v1/jobs/1/dismiss", base_url=BASE)
+    assert result.status_code == 409
+
+
 def test_owner_cannot_be_changed_in_place(cfg):
     web.create_app(cfg)
     with pytest.raises(ValueError, match="different dashboard owner"):

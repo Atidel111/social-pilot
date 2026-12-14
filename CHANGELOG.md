@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+
+- Vendored the Social Publish MCP engine into Social Pilot and removed the pinned Git dependency.
+- Added a local owner-session REST API for status, jobs, platform targets and manifest validation.
+- Unified YouTube, Facebook and TikTok publishing algorithms with Gmail intake and the SQLite dashboard.
+
 ## 0.6.0
 
 - Added `social-pilot web`, a bilingual single-owner dashboard bound to loopback, with Google OAuth, local SQLite settings, Start pipeline, artwork downloads and editable setup checkmarks.
