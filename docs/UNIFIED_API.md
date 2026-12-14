@@ -56,6 +56,7 @@ Bluesky jobs use `"platform":"bluesky"` with an MP4 video, caption and optional 
 ```http
 POST /api/v1/intelligence/analyze
 GET /api/v1/intelligence/history
+POST /api/v1/intelligence/buttons
 ```
 
 The analysis endpoint accepts a bounded page snapshot (`url`, `title`, `readyState`, `body`, `controls`) and returns the detected state, confidence and safe recommended actions. The optional configured LLM may enrich classification but cannot submit credentials, click controls or authorize retries after uncertain writes.

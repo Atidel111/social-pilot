@@ -340,6 +340,27 @@ def test_intelligence_api_records_bounded_analysis(app):
     assert history.get_json()["events"][0]["state"] == "processing"
 
 
+def test_intelligence_button_ranking_endpoint(app):
+    client = app.test_client()
+    sign_in(client)
+    response = client.post(
+        "/api/v1/intelligence/buttons",
+        json={
+            "labels": ["Next", "Continue"],
+            "forbidden": ["Cancel", "Delete"],
+            "controls": [
+                {"tag": "button", "role": "button", "text": "Cancel", "disabled": False},
+                {"tag": "button", "role": "button", "text": "Next", "disabled": False},
+            ],
+        },
+        base_url=BASE,
+    )
+    assert response.status_code == 200
+    ranked = response.get_json()["ranked"]
+    assert ranked
+    assert ranked[0]["text"] == "Next"
+
+
 def test_owner_cannot_be_changed_in_place(cfg):
     web.create_app(cfg)
     with pytest.raises(ValueError, match="different dashboard owner"):

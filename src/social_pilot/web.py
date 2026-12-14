@@ -25,7 +25,7 @@ from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
 from .gmail_client import requested_scopes, save_authorization
-from .intelligence import analyze_page
+from .intelligence import analyze_page, rank_controls
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
@@ -509,6 +509,20 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.get("/api/v1/intelligence/history")
     def api_intelligence_history():
         return jsonify({"events": q.intelligence_history(20)})
+
+    @app.post("/api/v1/intelligence/buttons")
+    def api_intelligence_buttons():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON control snapshot required"}), 400
+        controls = body.get("controls", [])
+        labels = body.get("labels", [])
+        forbidden = body.get("forbidden", [])
+        if not isinstance(controls, list) or not isinstance(labels, list) or not isinstance(forbidden, list):
+            return jsonify({"error": "controls, labels and forbidden must be arrays"}), 400
+        labels = [str(label)[:120] for label in labels if isinstance(label, str)]
+        forbidden = [str(label)[:120] for label in forbidden if isinstance(label, str)]
+        return jsonify({"ranked": rank_controls(controls[:300], labels, forbidden=forbidden)})
 
     @app.get("/downloads/<item>")
     def download(item: str):

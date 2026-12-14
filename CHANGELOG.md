@@ -4,6 +4,7 @@
 
 - Added bounded page-state intelligence for login, processing, error and verification states.
 - Added adaptive polling, ranked visible-control button discovery and safe wait policies.
+- Expanded ranked button discovery across text, ARIA, title, placeholder, role and tag, with forbidden-label filtering and a read-only REST ranking endpoint.
 - Added optional LLM-assisted analysis that falls back deterministically and never executes page actions or overrides write-safety rules.
 
 ## 0.9.0

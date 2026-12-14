@@ -222,6 +222,7 @@ class Page:
                 role: el.getAttribute('role') || '',
                 text: norm(el.innerText || el.textContent),
                 aria: norm(el.getAttribute('aria-label')),
+                title: norm(el.getAttribute('title')),
                 name: norm(el.name || el.getAttribute('name')),
                 placeholder: norm(el.placeholder),
                 value: tag === 'input' && el.type !== 'password' ? norm(el.value).slice(0, 300) : '',
@@ -283,16 +284,20 @@ class Page:
             if (score >= 0 && (!best || score > best.score)) best = {el, score, text, aria};
           }
           if (!best) return null;
-          best.el.scrollIntoView({block: 'center', inline: 'center'});
+          best.el.setAttribute('data-__sp-rank', '1');
+          best.el.scrollIntoView({block:'center', inline:'center'});
           await new Promise(resolve => setTimeout(resolve, 120));
-          best.el.click();
           return {score: best.score, text: best.text, aria: best.aria};
         })()""".replace("JSON_LABELS", json.dumps(labels)).replace("JSON_FORBIDDEN", json.dumps(forbidden))
         try:
             result = await self.wait_adaptive(js, timeout=timeout, what="matching enabled button")
         except PageError:
             return None
-        return result if isinstance(result, dict) else None
+        if not isinstance(result, dict):
+            return None
+        await self.click("[data-__sp-rank='1']", wait=2)
+        await self.eval("document.querySelectorAll('[data-__sp-rank]').forEach(el => el.removeAttribute('data-__sp-rank'))")
+        return result
 
     # ------------------------------------------------------------
     async def _helpers(self) -> None:

@@ -72,6 +72,64 @@ def summarize_page(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def rank_controls(controls: list[Any], labels: list[str], *,
+                  forbidden: list[str] | None = None) -> list[dict[str, Any]]:
+    """Rank visible, enabled controls for a human-readable action label."""
+    normalized_labels = [re.sub(r"\s+", " ", str(label)).strip().casefold()
+                         for label in labels if str(label).strip()]
+    forbidden_labels = [re.sub(r"\s+", " ", str(label)).strip().casefold()
+                        for label in (forbidden or []) if str(label).strip()]
+    ranked = []
+    for index, control in enumerate(controls):
+        if not isinstance(control, dict) or control.get("disabled"):
+            continue
+        fields = (
+            control.get("text"), control.get("aria"), control.get("title"),
+            control.get("placeholder"), control.get("name"), control.get("role"),
+        )
+        normalized_fields = [re.sub(r"\s+", " ", str(field)).strip().casefold()
+                             for field in fields if field]
+        haystack = " ".join(normalized_fields)
+        if not haystack or any(word in haystack for word in forbidden_labels):
+            continue
+        score = 0
+        reasons = []
+        for label in normalized_labels:
+            if not label:
+                continue
+            if label in normalized_fields:
+                score = max(score, 100)
+                reasons.append("exact")
+            elif re.search(rf"(^|\W){re.escape(label)}($|\W)", haystack):
+                score = max(score, 82)
+                reasons.append("whole_phrase")
+            elif label in haystack:
+                score = max(score, 72)
+                reasons.append("contains")
+            elif haystack in label:
+                score = max(score, 48)
+                reasons.append("partial")
+        if control.get("role") in {"button", "tab", "menuitem"}:
+            score += 4
+        if control.get("tag") == "button":
+            score += 3
+        if score:
+            ranked.append({
+                "index": index,
+                "tag": str(control.get("tag", "")),
+                "type": str(control.get("type", "")),
+                "role": str(control.get("role", "")),
+                "text": str(control.get("text", ""))[:120],
+                "aria": str(control.get("aria", ""))[:120],
+                "name": str(control.get("name", ""))[:120],
+                "placeholder": str(control.get("placeholder", ""))[:120],
+                "score": score,
+                "reasons": list(dict.fromkeys(reasons)),
+            })
+    ranked.sort(key=lambda item: (-item["score"], item["index"]))
+    return ranked[:30]
+
+
 def analyze_page(snapshot: dict[str, Any], cfg: Settings) -> dict[str, Any]:
     """Deterministic analysis, optionally enhanced by the configured text provider."""
     result = summarize_page(snapshot)

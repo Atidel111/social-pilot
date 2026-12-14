@@ -3,7 +3,7 @@ from unittest.mock import patch
 import pytest
 
 from social_pilot.config import Settings
-from social_pilot.intelligence import analyze_page, classify_failure, summarize_page, wait_plan
+from social_pilot.intelligence import analyze_page, classify_failure, rank_controls, summarize_page, wait_plan
 from social_pilot.llm import LLMError
 from social_pilot.queue import Queue
 
@@ -59,3 +59,16 @@ def test_failure_analysis_requires_operator_confirmation():
     assert result["state"] == "processing"
     assert result["retry_write"] is False
     assert result["capture_screenshot"] is True
+
+
+def test_control_ranking_prefers_exact_visible_enabled_button():
+    controls = [
+        {"tag": "button", "role": "button", "text": "Cancel", "disabled": False},
+        {"tag": "button", "role": "button", "text": "Next", "disabled": True},
+        {"tag": "button", "role": "button", "text": "Next", "aria": "Next", "disabled": False},
+        {"tag": "a", "role": "link", "text": "Skip next step", "disabled": False},
+    ]
+    ranked = rank_controls(controls, ["next", "continue"], forbidden=["skip"])
+    assert ranked[0]["text"] == "Next"
+    assert ranked[0]["score"] >= 100
+    assert all(item["text"] != "Skip next step" for item in ranked)
