@@ -199,6 +199,28 @@ def test_missing_alternate_key_is_not_probed_or_replaced_with_primary_key(tmp_pa
     assert primary_request.get_header("Authorization") == "Bearer primary-secret"
 
 
+def test_missing_probe_key_sends_no_request_when_no_provider_is_configured(tmp_path, monkeypatch, capsys):
+    cfg = Settings(tmp_path)
+    monkeypatch.delenv("ALT_KEY", raising=False)
+    with patch("social_pilot.llm.urllib.request.urlopen") as urlopen:
+        exit_code = _run(
+            monkeypatch,
+            cfg,
+            "--base-url",
+            "https://router.example.test/v1",
+            "--model",
+            "router-model",
+            "--api-key-env",
+            "ALT_KEY",
+        )
+
+    output = capsys.readouterr().out
+    assert exit_code == 1
+    assert "probed=no reachable=no host=router.example.test" in output
+    assert "next_action=set ALT_KEY" in output
+    urlopen.assert_not_called()
+
+
 def test_each_alternate_endpoint_receives_only_its_own_key(tmp_path, monkeypatch, capsys):
     cfg = Settings(tmp_path, llm_provider="openai-compatible", llm_api_key="primary-secret")
     monkeypatch.setenv("ROUTER_ONE_KEY", "router-one-secret")

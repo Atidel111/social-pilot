@@ -71,10 +71,11 @@ def probe_endpoint(
     api_key_env: str | None = None,
 ) -> ProbeResult:
     host = _host(base_url)
+    if not api_key:
+        key_source = api_key_env or "the endpoint-specific --api-key-env"
+        return ProbeResult(host, model, 0, False, f"set {key_source}", probed=False)
     if not _secure_base_url(base_url):
         return ProbeResult(host, model, 0, False, "check SOCIAL_PILOT_LLM_BASE_URL and network", probed=False)
-    if not api_key:
-        return ProbeResult(host, model, 0, False, f"set {api_key_env}", probed=False)
     probe_cfg = replace(
         cfg,
         llm_provider="openai-compatible",
