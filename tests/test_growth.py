@@ -102,6 +102,8 @@ def test_vpn_provider_configuration(tmp_path, monkeypatch):
     assert Settings.from_env().vpn_provider == "none"
     monkeypatch.setenv("SOCIAL_PILOT_VPN", "warp")
     assert Settings.from_env().vpn_provider == "warp"
+    monkeypatch.setenv("SOCIAL_PILOT_VPN", "vpngate")
+    assert Settings.from_env().vpn_provider == "vpngate"
     monkeypatch.setenv("SOCIAL_PILOT_VPN", "unknown")
     with pytest.raises(ValueError, match="SOCIAL_PILOT_VPN"):
         Settings.from_env()

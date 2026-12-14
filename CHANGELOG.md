@@ -5,6 +5,7 @@
 - Replaced Gmail API/OAuth access with direct Gmail IMAP over TLS and SMTP receipts using a locally stored app password; Gmail no longer requires Google Cloud configuration.
 - Added local app-password sign-in, IMAP mailbox search, secure credential storage, and separate YouTube-only OAuth credentials.
 - Added opt-in Cloudflare WARP connection and health monitoring for app runtime, with fail-closed startup and no IP rotation.
+- Added opt-in VPN Gate OpenVPN support: refresh public server lists, reject unsafe config directives, select low-ping servers and monitor a tun interface.
 
 ## 0.10.0
 

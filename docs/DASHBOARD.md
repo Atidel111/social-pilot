@@ -27,6 +27,12 @@ Social Pilot can automatically connect and monitor the free Cloudflare WARP clie
 
 WARP changes networking for the **whole device**, not just Social Pilot. The CLI must be available as `warp-cli` and its WARP service must be active. This does not rotate exit IPs or promise anonymity, and availability/terms of the provider can change. Social Pilot does not install WARP, register an account, change firewall rules, or disconnect the tunnel on exit.
 
+### Public VPN Gate
+
+Set `SOCIAL_PILOT_VPN=vpngate` to use the public VPN Gate directory at app startup. Social Pilot requires the `openvpn` executable, downloads an OpenVPN configuration from `https://www.vpngate.net/api/iphone/`, rejects executable or credential directives, selects a low-ping low-load server, and starts the tunnel with root privileges. It refreshes the cached server configuration every 30 minutes and checks the active OpenVPN process and tun interface before servicing requests or publishing.
+
+VPN Gate servers are operated by volunteers and are not guaranteed private or trustworthy. Treat all traffic as exposed to the operator and do not use it for sensitive credentials or bypassing access controls or sanctions. It may be blocked, change IP/availability, leak if routes/DNS fail, and require elevated privileges. Social Pilot does not guarantee anonymity or encryption end to end beyond the VPN tunnel. For sensitive use, prefer a commercial VPN or a VPN you operate yourself.
+
 ## 2. Save settings, then press Start
 
 Open **Settings**. Pick a catalog niche or ask for a recommendation based on interests. The catalog or advisor supplies an audience unless you enter one. Set the content language and style. The separate **Public brand name** is used in the brand kit; use a name you want viewers to see if you later publish it. Personal name and birth date are optional and never sent to providers or put in the kit. Region and interests can be sent to the advisor only when you enable an external text provider and request a recommendation. A configured image provider receives the public-facing brand name and branding prompt. Defaults generate everything locally after authentication.

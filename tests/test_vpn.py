@@ -1,10 +1,17 @@
+import base64
+import os
 import subprocess
 from unittest.mock import Mock, call
 
 import pytest
 
 from social_pilot.config import Settings
-from social_pilot.vpn import VPNError, ensure_vpn
+from social_pilot.vpn import (
+    VPNError,
+    _safe_vpngate_config,
+    _vpngate_config,
+    ensure_vpn,
+)
 
 
 def test_vpn_disabled_does_not_run_external_client(tmp_path, monkeypatch):
@@ -109,3 +116,46 @@ def test_dashboard_connects_vpn_before_listening(tmp_path, monkeypatch):
     assert web.serve_dashboard(cfg, 7860) == 0
     ensure.assert_called_once_with(cfg)
     serve.assert_called_once()
+
+
+def test_vpngate_config_rejects_executable_directives():
+    bad = b"<ca>\nCA DATA\n</ca>\nremote vpn.example 443\nscript-security 2\nup /tmp/payload\n"
+    with pytest.raises(VPNError, match="executable|credential"):
+        _safe_vpngate_config(bad)
+
+
+def test_vpngate_config_is_bounded_and_requires_ca_and_remote():
+    with pytest.raises(VPNError, match="CA|remote"):
+        _safe_vpngate_config(b"remote vpn.example 443\n")
+    safe = _safe_vpngate_config(b"<ca>\nCA DATA\n</ca>\nremote vpn.example 443\n")
+    assert b"redirect-gateway def1" in safe
+    assert b"nobind" in safe
+
+
+def test_vpngate_config_download_selects_first_valid_server(tmp_path, monkeypatch):
+    cfg = Settings(tmp_path, vpn_provider="vpngate")
+    encoded = base64.b64encode(
+        b"<ca>\nCA DATA\n</ca>\nremote vpn.example 443\nproto udp\n"
+    ).decode("ascii")
+    monkeypatch.setattr(
+        "social_pilot.vpn._vpngate_servers",
+        Mock(return_value=[{"ping": 10, "speed": 100, "row": {
+            "HostName": "vpn.example",
+            "IP": "192.0.2.1",
+            "OpenVPN_ConfigData_Base64": encoded,
+        }}]),
+    )
+
+    path = _vpngate_config(cfg)
+
+    assert path == tmp_path / "vpn" / "vpngate.ovpn"
+    assert os.stat(path).st_mode & 0o777 == 0o600
+    assert b"remote vpn.example 443" in path.read_bytes()
+
+
+def test_vpngate_start_requires_openvpn(tmp_path, monkeypatch):
+    cfg = Settings(tmp_path, vpn_provider="vpngate")
+    monkeypatch.setattr("social_pilot.vpn.shutil.which", Mock(return_value=None))
+
+    with pytest.raises(VPNError, match="OpenVPN"):
+        ensure_vpn(cfg)

@@ -10,7 +10,7 @@ from urllib.parse import urlparse
 
 LLM_PROVIDERS = {"none", "openai-compatible"}
 IMAGE_PROVIDERS = {"none", "openai-compatible"}
-VPN_PROVIDERS = {"none", "warp"}
+VPN_PROVIDERS = {"none", "warp", "vpngate"}
 
 
 @dataclass(frozen=True)

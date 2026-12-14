@@ -61,6 +61,15 @@ network route, has no IP rotation, and is not an anonymity guarantee. VPN is
 disabled by default; Social Pilot does not install software or alter firewall
 rules.
 
+When `SOCIAL_PILOT_VPN=vpngate`, Social Pilot downloads the public server
+directory, validates and ranks OpenVPN configurations, rejects executable or
+credential directives, stores the chosen config privately, and starts
+`openvpn --daemon` with a private pid/log. It refreshes the server list every
+30 minutes and requires an active tun interface plus its recorded process.
+VPN Gate is volunteer-operated and is neither an anonymity guarantee nor a
+commercial-trust replacement. The operator must install OpenVPN and accept
+that public servers can observe traffic.
+
 ## Trust and failure handling
 
 - IMAP authenticates the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate.
