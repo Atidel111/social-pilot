@@ -53,6 +53,26 @@ Mastodon publishing uses the instance API, not browser selectors. Create a token
 
 Bluesky publishing uses the official `app.bsky.video.uploadVideo`, `app.bsky.video.getJobStatus` and `com.atproto.repo.createRecord` XRPC methods. Create an app password in Bluesky settings and configure it locally; scheduled Bluesky posts are rejected because this connector does not claim native scheduling support.
 
+## LLM health check
+
+Run `social-pilot doctor` before using the niche advisor or SEO drafts. It sends one short chat completion and never prints the API key:
+
+```text
+$ social-pilot doctor
+LLM probe: reachable=yes host=api.openai.com model=gpt-4o-mini latency_ms=184
+LLM probe: reachable=no host=api.openai.com model=gpt-4o-mini latency_ms=51 next_action=check SOCIAL_PILOT_LLM_API_KEY
+```
+
+### فحص اتصال مزوّد الذكاء الاصطناعي
+
+شغّل `social-pilot doctor` قبل استخدام مستشار المجال أو مسودات تحسين محركات البحث. يرسل الأمر طلبًا قصيرًا واحدًا للتحقق من الاتصال، ولا يعرض مفتاح API:
+
+```text
+$ social-pilot doctor
+LLM probe: reachable=yes host=api.openai.com model=gpt-4o-mini latency_ms=184
+LLM probe: reachable=no host=api.openai.com model=gpt-4o-mini latency_ms=51 next_action=check SOCIAL_PILOT_LLM_API_KEY
+```
+
 ## License
 
 MIT. The publishing engine and Chrome integration remain attributed to the upstream MIT project.
