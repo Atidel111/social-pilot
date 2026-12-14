@@ -9,6 +9,7 @@ from social_pilot.config import Settings
 from social_pilot.onboarding import load_niche
 from social_pilot.queue import Queue
 from social_pilot.setup_guide import checklist
+from social_pilot.vpn import VPNError
 
 BASE = "http://127.0.0.1:7860"
 OWNER = "creator@example.com"
@@ -139,6 +140,12 @@ def test_login_does_not_require_google_cloud_oauth_files(app, cfg):
     assert b"Google app password" in get(c, "/").data
     assert b"does not use Google Cloud" in get(c, "/").data
     assert not (cfg.home / "web-credentials.json").exists()
+
+
+def test_dashboard_refuses_requests_when_required_vpn_is_down(app, monkeypatch):
+    monkeypatch.setattr(web, "ensure_vpn", Mock(side_effect=VPNError("not connected")))
+    response = get(app.test_client(), "/")
+    assert response.status_code == 503
 
 
 def test_settings_start_preview_and_receipts(app, cfg, monkeypatch):

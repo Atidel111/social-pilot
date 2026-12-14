@@ -25,6 +25,7 @@ from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
 from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
+from .vpn import VPNError, ensure_vpn
 from .worker import BrowserPublisher, UnifiedPublisher, drain, poll
 from .youtube_oauth import authorize as authorize_youtube
 from .youtube_setup import SetupError, setup, setup_status
@@ -51,10 +52,12 @@ async def operate(command: str, q: Queue, cfg: Settings) -> int:
     publisher = UnifiedPublisher(browser, MastodonPublisher(cfg), BlueskyPublisher(cfg)) if cfg.live else None
     try:
         if command == "publish":
+            ensure_vpn(cfg)
             print(f"Jobs handled: {await drain(q, cfg, publisher)}")
             return 0
         while True:
             try:
+                ensure_vpn(cfg)
                 n = await asyncio.to_thread(poll_gmail, q, cfg)
                 if n:
                     LOG.info("Queued from %s new Gmail command(s)", n)
@@ -69,6 +72,7 @@ async def operate(command: str, q: Queue, cfg: Settings) -> int:
             except imaplib.IMAP4.error:
                 LOG.error("Gmail IMAP authentication or mailbox request failed; worker stopped.")
                 return 1
+            ensure_vpn(cfg)
             await drain(q, cfg, publisher)
             await asyncio.sleep(cfg.poll_seconds)
     finally:
@@ -139,6 +143,7 @@ def main(argv: list[str] | None = None) -> int:
         os.umask(0o077)
     try:
         cfg = Settings.from_env()
+        ensure_vpn(cfg)
         if args.command == "web":
             from .web import serve_dashboard
 
@@ -229,6 +234,9 @@ def main(argv: list[str] | None = None) -> int:
             else:
                 return asyncio.run(operate(args.command, q, cfg))
     except (SetupError, BrandingError) as exc:
+        LOG.error("%s", exc)
+        return 1
+    except VPNError as exc:
         LOG.error("%s", exc)
         return 1
     except Timeout:

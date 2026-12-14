@@ -96,6 +96,17 @@ def test_llm_settings_validation(tmp_path, monkeypatch):
     assert Settings.from_env().llm_base_url.startswith("http://127.0.0.1")
 
 
+def test_vpn_provider_configuration(tmp_path, monkeypatch):
+    monkeypatch.setenv("SOCIAL_PILOT_HOME", str(tmp_path))
+    monkeypatch.delenv("SOCIAL_PILOT_VPN", raising=False)
+    assert Settings.from_env().vpn_provider == "none"
+    monkeypatch.setenv("SOCIAL_PILOT_VPN", "warp")
+    assert Settings.from_env().vpn_provider == "warp"
+    monkeypatch.setenv("SOCIAL_PILOT_VPN", "unknown")
+    with pytest.raises(ValueError, match="SOCIAL_PILOT_VPN"):
+        Settings.from_env()
+
+
 def test_brand_kit_handles_and_files(tmp_path):
     proposal = heuristic_pick(ANSWERS)
     kit = build_brand_kit(proposal, brand_hint="Atidel")

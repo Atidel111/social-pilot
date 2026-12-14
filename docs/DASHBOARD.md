@@ -21,6 +21,12 @@ The **Gmail IMAP** page searches the configured mailbox using Gmail's IMAP `X-GM
 
 The optional **YouTube channel branding** workflow is separate and still uses YouTube Data API OAuth. If you enable it, enable YouTube Data API v3 and save a Desktop OAuth client as `youtube-credentials.json` in `SOCIAL_PILOT_HOME`, then run `social-pilot auth`; Gmail intake, mailbox browsing and receipts do not use Google Cloud APIs.
 
+### Optional VPN
+
+Social Pilot can automatically connect and monitor the free Cloudflare WARP client while its dashboard or worker is running. [Install WARP](https://developers.cloudflare.com/warp-client/get-started/linux/) and complete its one-time registration first, then set `SOCIAL_PILOT_VPN=warp` in `.env`. On app startup it runs `warp-cli status`, connects if needed, and fails closed if WARP cannot be verified; the dashboard monitor checks every 30 seconds and attempts reconnection. Set `SOCIAL_PILOT_VPN=none` to disable the integration.
+
+WARP changes networking for the **whole device**, not just Social Pilot. The CLI must be available as `warp-cli` and its WARP service must be active. This does not rotate exit IPs or promise anonymity, and availability/terms of the provider can change. Social Pilot does not install WARP, register an account, change firewall rules, or disconnect the tunnel on exit.
+
 ## 2. Save settings, then press Start
 
 Open **Settings**. Pick a catalog niche or ask for a recommendation based on interests. The catalog or advisor supplies an audience unless you enter one. Set the content language and style. The separate **Public brand name** is used in the brand kit; use a name you want viewers to see if you later publish it. Personal name and birth date are optional and never sent to providers or put in the kit. Region and interests can be sent to the advisor only when you enable an external text provider and request a recommendation. A configured image provider receives the public-facing brand name and branding prompt. Defaults generate everything locally after authentication.

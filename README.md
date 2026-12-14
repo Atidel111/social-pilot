@@ -29,6 +29,8 @@ Open `http://127.0.0.1:7860`.
 
 Gmail connects directly over IMAP SSL using an app password entered locally; no Google Cloud project or Gmail API setup is required. See the [dashboard guide](docs/DASHBOARD.md) for account requirements. The optional YouTube channel-branding workflow remains a separate YouTube Data API integration.
 
+Optional: install and register the free Cloudflare WARP client, then set `SOCIAL_PILOT_VPN=warp` to have Social Pilot connect and monitor it automatically. This uses the device-wide WARP tunnel (not app-only routing), does not rotate IPs, and is not an anonymity guarantee. See the [VPN setup notes](docs/DASHBOARD.md#optional-vpn).
+
 Live publishing is disabled unless `SOCIAL_PILOT_LIVE=1`, `SOCIAL_PILOT_LIVE_AFTER` is set, and the exact platform targets are pinned. Browser publishing still depends on the platform sessions and Chrome extension prepared by the application. Mastodon requires an HTTPS instance, a scoped access token and the account ID. Bluesky requires the service origin, handle/email, an app password and the account DID; the connector verifies the account before publishing.
 
 ## REST API

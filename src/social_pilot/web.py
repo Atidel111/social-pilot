@@ -11,7 +11,7 @@ import sqlite3
 from dataclasses import replace
 from datetime import date, timedelta
 from io import BytesIO
-from threading import Thread
+from threading import Event, Thread
 
 from filelock import FileLock, Timeout
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
@@ -30,6 +30,7 @@ from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
 from .queue import Queue
 from .setup_guide import STEPS, checklist, set_step
+from .vpn import VPNError, ensure_vpn, monitor_vpn
 from .youtube_setup import CHANNEL_ID, setup, setup_status
 
 PREVIEW_ID = re.compile(r"[a-f0-9]{64}")
@@ -100,6 +101,11 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
 
     @app.before_request
     def guard():
+        try:
+            ensure_vpn(cfg)
+        except VPNError:
+            app.logger.warning("VPN check failed; request refused")
+            abort(503, description="The required VPN is not connected.")
         if request.host != f"127.0.0.1:{port}":
             abort(400)
         if request.method == "POST" and not request.path.startswith("/api/"):
@@ -587,7 +593,11 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
 def serve_dashboard(cfg: Settings, port: int) -> int:
     from waitress import serve
 
+    ensure_vpn(cfg)
     app = create_app(cfg, port)
+    if cfg.vpn_provider != "none":
+        monitor = Thread(target=monitor_vpn, args=(cfg, Event()), name="social-pilot-vpn-monitor", daemon=True)
+        monitor.start()
     print(f"Open http://127.0.0.1:{port} on this machine.", flush=True)
     serve(app, host="127.0.0.1", port=port, threads=6, ident="Social Pilot", max_request_body_size=16384)
     return 0

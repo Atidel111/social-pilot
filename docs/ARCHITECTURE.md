@@ -50,6 +50,17 @@ Gmail API scopes, Google Cloud project setup, OAuth client files and third-party
 MCP services. App passwords require Google 2-Step Verification and may be
 unavailable for some managed or Advanced Protection accounts.
 
+## Optional VPN
+
+When `SOCIAL_PILOT_VPN=warp`, the CLI and dashboard use the installed
+Cloudflare WARP CLI to connect at startup and verify status before Gmail polling
+and publishing. The dashboard rechecks every 30 seconds and asks WARP to
+reconnect if necessary. This is the provider's free tier, but requires the
+operator to install/register the official client. It changes the entire host's
+network route, has no IP rotation, and is not an anonymity guarantee. VPN is
+disabled by default; Social Pilot does not install software or alter firewall
+rules.
+
 ## Trust and failure handling
 
 - IMAP authenticates the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate.

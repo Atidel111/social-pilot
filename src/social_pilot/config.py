@@ -10,6 +10,7 @@ from urllib.parse import urlparse
 
 LLM_PROVIDERS = {"none", "openai-compatible"}
 IMAGE_PROVIDERS = {"none", "openai-compatible"}
+VPN_PROVIDERS = {"none", "warp"}
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class Settings:
     youtube_setup: bool = False
     zero_touch: bool = False
     youtube_approved_preview_id: str = ""
+    vpn_provider: str = "none"
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -82,8 +84,11 @@ class Settings:
             youtube_setup=flag("SOCIAL_PILOT_YOUTUBE_SETUP"),
             zero_touch=flag("SOCIAL_PILOT_ZERO_TOUCH"),
             youtube_approved_preview_id=os.environ.get("SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID", "").strip(),
+            vpn_provider=os.environ.get("SOCIAL_PILOT_VPN", "none").strip().lower(),
             llm_timeout=int(os.environ.get("SOCIAL_PILOT_LLM_TIMEOUT", "30")),
         )
+        if settings.vpn_provider not in VPN_PROVIDERS:
+            raise ValueError(f"SOCIAL_PILOT_VPN must be one of: {', '.join(sorted(VPN_PROVIDERS))}")
         if settings.youtube and not re.fullmatch(r"UC[A-Za-z0-9_-]{22}", settings.youtube):
             raise ValueError("Invalid configured YouTube channel ID")
         if settings.facebook and not re.fullmatch(r"[0-9]{1,32}", settings.facebook):
