@@ -29,7 +29,11 @@
   'choose': t('Save a niche or interests before pressing Start.', 'احفظ مجالاً أو اهتمامات قبل الضغط على بدء.'),
   'oauth_error': t('Google sign-in failed. Check the configured owner, OAuth files, callback address and consent.', 'تعذّر تسجيل الدخول عبر Google. تحقّق من حساب المالك وملفات التفويض وعنوان العودة والموافقة.'),
   'channel_error': t('YouTube could not confirm the operation. Check consent and channel settings.', 'تعذّر تأكيد العملية في YouTube. راجع الموافقة وإعدادات القناة.'),
-  'review_required': t('No write was made from that preview. Check the latest channel status before retrying.', 'لم يُطبّق شيء من هذه المعاينة. راجع آخر حالة للقناة قبل إعادة المحاولة.')
+  'review_required': t('No write was made from that preview. Check the latest channel status before retrying.', 'لم يُطبّق شيء من هذه المعاينة. راجع آخر حالة للقناة قبل إعادة المحاولة.'),
+  'account_added': t('Account saved. Sign in to that account in Chrome before publishing.', 'تم حفظ الحساب. سجّل الدخول إليه في Chrome قبل النشر.'),
+  'account_removed': t('Account removed.', 'تم حذف الحساب.'),
+  'account_duplicate': t('That platform account is already registered.', 'هذا الحساب مسجل مسبقاً لهذه المنصة.'),
+  'account_invalid': t('Check the platform, account name and account ID.', 'تحقق من المنصة واسم الحساب ومعرّفه.')
 } %}
 <main id="main" class="shell">
   {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ notices.get(message, '') }}</p>{% endfor %}

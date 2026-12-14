@@ -284,6 +284,43 @@ def test_mastodon_platform_api_never_exposes_access_token(cfg):
                for problem in unsupported_schedule.get_json()["problems"])
 
 
+def test_dashboard_registers_and_removes_accounts(app, cfg):
+    client = app.test_client()
+    sign_in(client)
+    added = post(client, "/accounts", {
+        "platform": "youtube",
+        "label": "قناتي الثانية",
+        "target": "UC" + "b" * 22,
+    })
+    assert added.status_code == 302
+    accounts = get(client, "/api/v1/accounts").get_json()["accounts"]
+    assert len(accounts) == 1
+    account = accounts[0]
+    assert account["platform"] == "youtube"
+    assert account["target"] == "UC" + "b" * 22
+    assert "قناتي الثانية".encode() in get(client, "/dashboard").data
+
+    duplicate = post(client, "/accounts", {
+        "platform": "youtube",
+        "label": "duplicate",
+        "target": account["target"],
+    })
+    assert duplicate.status_code == 302
+    assert len(get(client, "/api/v1/accounts").get_json()["accounts"]) == 1
+
+    removed = post(client, f"/accounts/{account['account_id']}/remove")
+    assert removed.status_code == 302
+    assert get(client, "/api/v1/accounts").get_json()["accounts"] == []
+
+
+def test_dashboard_rejects_malformed_account_targets(app):
+    client = app.test_client()
+    sign_in(client)
+    response = post(client, "/accounts", {"platform": "youtube", "label": "bad", "target": "not-a-channel"})
+    assert response.status_code == 302
+    assert get(client, "/api/v1/accounts").get_json()["accounts"] == []
+
+
 def test_owner_cannot_be_changed_in_place(cfg):
     web.create_app(cfg)
     with pytest.raises(ValueError, match="different dashboard owner"):

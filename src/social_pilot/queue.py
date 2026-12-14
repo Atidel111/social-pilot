@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -21,6 +22,10 @@ CREATE TABLE IF NOT EXISTS profile (
 CREATE TABLE IF NOT EXISTS setup_steps (
     platform TEXT NOT NULL, step_index INTEGER NOT NULL, title_en TEXT NOT NULL, title_ar TEXT NOT NULL,
     done INTEGER NOT NULL DEFAULT 0, done_at TEXT, PRIMARY KEY(platform, step_index)
+);
+CREATE TABLE IF NOT EXISTS accounts (
+    account_id TEXT PRIMARY KEY, platform TEXT NOT NULL, label TEXT NOT NULL, target TEXT NOT NULL,
+    created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(platform, target)
 );
 """
 
@@ -48,6 +53,40 @@ class Queue:
         with self.connect() as db:
             return bool(db.execute("SELECT 1 FROM inbox WHERE source_key=?", (key,)).fetchone())
 
+    def add_account(self, platform: str, label: str, target: str) -> str:
+        account_id = uuid.uuid4().hex[:12]
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO accounts(account_id,platform,label,target) VALUES(?,?,?,?)",
+                (account_id, platform, label, target),
+            )
+        return account_id
+
+    def list_accounts(self) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT account_id,platform,label,target,created FROM accounts ORDER BY platform,label"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_account(self, account_id: str) -> dict | None:
+        with self.connect() as db:
+            row = db.execute(
+                "SELECT account_id,platform,label,target FROM accounts WHERE account_id=?",
+                (account_id,),
+            ).fetchone()
+        return None if row is None else dict(row)
+
+    def remove_account(self, account_id: str) -> bool:
+        with self.connect() as db:
+            return bool(db.execute("DELETE FROM accounts WHERE account_id=?", (account_id,)).rowcount)
+
+    def has_account_target(self, platform: str, target: str) -> bool:
+        with self.connect() as db:
+            return bool(db.execute(
+                "SELECT 1 FROM accounts WHERE platform=? AND target=?", (platform, target)
+            ).fetchone())
+
     def record(self, key: str, state: str, detail: str = "", *, jobs: list[dict] | None = None,
                live: bool = False, targets: dict[str, str] | None = None) -> bool:
         with self.connect() as db:
@@ -55,8 +94,11 @@ class Queue:
                             (key, state, detail)).rowcount
             if ok:
                 for job in jobs or []:
+                    job = dict(job)
+                    target = job.pop("_target", (targets or {}).get(job["platform"], ""))
+                    job.pop("account", None)
                     db.execute("INSERT INTO jobs(source_key,payload,live,target) VALUES(?,?,?,?)",
-                               (key, json.dumps(job, ensure_ascii=False), live, (targets or {}).get(job['platform'], '')))
+                               (key, json.dumps(job, ensure_ascii=False), live, target))
             return bool(ok)
 
     def peek(self):

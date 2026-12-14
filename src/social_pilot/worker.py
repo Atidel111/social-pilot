@@ -46,7 +46,7 @@ def poll(source: MailSource, q: Queue, cfg: Settings) -> int:
                 q.record(key, "ignored")
                 continue
             folder = Path(mkdtemp(dir=root)).resolve()
-            jobs = parse_upload(parts, folder, cfg)
+            jobs = parse_upload(parts, folder, cfg, q)
             saved = q.record(key, "accepted", f"{len(jobs)} job(s)", jobs=jobs, live=cfg.live, targets=targets(cfg))
             if saved:
                 accepted += 1
@@ -134,7 +134,10 @@ async def drain(q: Queue, cfg: Settings, publisher: Publisher | None, limit: int
         key = row["id"]
         platform = job["platform"]
         target = row["target"]
-        if row["live"] and (not cfg.live or publisher is None or not target or targets(cfg)[platform] != target):
+        configured_target = targets(cfg).get(platform, "")
+        registered_target = q.has_account_target(platform, target)
+        if row["live"] and (not cfg.live or publisher is None or not target
+                            or (configured_target != target and not registered_target)):
             LOG.warning("Job %s is waiting for its original live target configuration", key)
             break
         if not _check_media(job, cfg):

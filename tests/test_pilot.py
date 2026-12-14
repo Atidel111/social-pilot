@@ -87,6 +87,23 @@ async def test_live_waits_for_config_and_reconnect(tmp_path):
     assert pub.calls[0]["options"]["channel_id"] == TARGET
 
 
+async def test_registered_account_can_be_selected_per_job(tmp_path):
+    cfg = Settings(tmp_path, live=True)
+    q = Queue(cfg.home)
+    account_id = q.add_account("youtube", "Second channel", TARGET)
+    manifest_job = {**JOB, "account": account_id}
+    assert poll(Mail(pack(manifest_job)), q, cfg) == 1
+    with q.connect() as db:
+        saved = db.execute("SELECT payload,target FROM jobs WHERE id=1").fetchone()
+    assert saved["target"] == TARGET
+    assert json.loads(saved["payload"])["options"]["channel_id"] == TARGET
+    assert "account" not in json.loads(saved["payload"])
+
+    publisher = Publisher()
+    assert await drain(q, cfg, publisher) == 1
+    assert q.status()["counts"] == {"published": 1}
+
+
 async def test_uncertain_write_stops_queue_without_retry(tmp_path):
     cfg = Settings(tmp_path, live=True, youtube=TARGET)
     q = Queue(cfg.home)

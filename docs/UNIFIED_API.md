@@ -15,6 +15,7 @@ Returns live mode, pinned targets and queue data.
 ```http
 GET /api/v1/jobs
 POST /api/v1/jobs/42/dismiss
+GET /api/v1/accounts
 ```
 
 Dismissal is allowed only for `running` or `review` jobs. Dismissed jobs are not retried.
@@ -35,6 +36,16 @@ Content-Type: application/json
 ```
 
 The response contains `valid` and a list of `problems`.
+
+## Selecting a registered account in a job
+
+Register a platform account in the dashboard and use its generated ID in the manifest:
+
+```json
+{"video":"clip.mp4","platform":"youtube","account":"a1b2c3d4e5f6","title":"A title","caption":"Description","options":{"visibility":"public"}}
+```
+
+The account ID is a local registry key, not a platform password or token. The matching account must already be signed in to the publishing Chrome profile, or be the identity for the locally configured Mastodon/Bluesky API credentials. The worker pins the target when the job enters the queue and waits if the signed-in identity does not match.
 
 Mastodon jobs use `"platform":"mastodon"` with a local video path and caption. Configure the instance origin, scoped access token and numeric account ID through the three `SOCIAL_PILOT_MASTODON_*` environment variables. Mastodon publishing uses the instance API; it does not simulate browser activity or bypass instance policies.
 

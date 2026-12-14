@@ -125,3 +125,15 @@ run without replaying it. Generated assets are downloadable after success; the
 inline banner shown for approval is served only if its digest still matches the
 preview. The application uses the existing unattended YouTube guard for both
 operator-side preapproval and one-time dashboard approval of an exact preview.
+
+## Local social-account registry
+
+The dashboard `accounts` table stores only an opaque local account key, platform,
+operator label and exact destination identity. It never accepts platform passwords
+or API tokens. A manifest may select a registered account by its local key; intake
+resolves and pins that target into the queue row and injects only the platform ID
+where required (YouTube channel / Facebook asset). Before a live job, the worker
+verifies that the active browser session or configured API credential matches the
+pinned target. Removing an account does not retarget an already queued job; a job
+whose registry target was removed waits unless that target is still pinned by the
+operator configuration.

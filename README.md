@@ -34,10 +34,13 @@ All API routes are local and require the dashboard owner session:
 - `GET /api/v1/status`
 - `GET /api/v1/jobs`
 - `GET /api/v1/platforms`
+- `GET /api/v1/accounts`
 - `POST /api/v1/validate`
 - `POST /api/v1/jobs/{id}/dismiss`
 
 `POST /api/v1/validate` accepts `{"jobs":[...]}` and performs the same job validation used by the publishing engine.
+
+The dashboard's **Social accounts** section stores account labels and destination IDs locally (not passwords). Use the generated account ID in a job's `"account"` field to select a registered destination, for example `"account":"a1b2c3d4e5f6"`. The worker confirms the currently signed-in or API-authenticated account matches before posting. Browser-connected platforms need the matching account signed into the publishing Chrome profile; Mastodon and Bluesky also need their single currently configured API credential to match the selected identity.
 
 Mastodon publishing uses the instance API, not browser selectors. Create a token on your chosen instance with `read:accounts`, `write:media` and `write:statuses`; keep it in `SOCIAL_PILOT_MASTODON_ACCESS_TOKEN`, never in a manifest. Posts are pinned to the configured account and ambiguous writes go to review without automatic retry.
 

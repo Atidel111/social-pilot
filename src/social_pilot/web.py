@@ -6,6 +6,7 @@ import hmac
 import json
 import re
 import secrets
+import sqlite3
 from dataclasses import replace
 from datetime import date, timedelta
 from io import BytesIO
@@ -229,6 +230,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
             session.pop("shown_preview", None)
         return render_template("dashboard.html", owner=cfg.owner, run=run, steps=checklist(q), platforms=STEPS,
                                status=q.status(job_labels=True), choices=choices, proposal=load_niche(q), yt=yt,
+                               accounts=q.list_accounts(),
                                preview=saved_preview, yt_enabled=cfg.youtube_setup,
                                downloads={key for key, (path, _) in FILES.items() if (cfg.home / path).is_file()
                                           and (run.get("state") == "ready" or not run)})
@@ -270,6 +272,39 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 flash("busy")
             current = values
         return render_template("settings.html", page="settings", catalog=CATALOG, values=current)
+
+    @app.post("/accounts")
+    def add_account():
+        platform = request.form.get("platform", "")
+        label = request.form.get("label", "").strip()
+        target = request.form.get("target", "").strip()
+        valid = {
+            "youtube": bool(re.fullmatch(r"UC[A-Za-z0-9_-]{22}", target)),
+            "facebook": bool(re.fullmatch(r"[0-9]{1,32}", target)),
+            "tiktok": bool(2 <= len(target) <= 100 and not any(ord(ch) < 32 for ch in target)),
+            "mastodon": bool(re.fullmatch(r"[0-9]{1,32}", target)),
+            "bluesky": bool(re.fullmatch(r"did:(?:plc|web):[A-Za-z0-9._:%-]+", target)),
+        }
+        if (platform not in valid or not valid[platform] or not 1 <= len(label) <= 60
+                or any(ord(ch) < 32 for ch in label)):
+            flash("account_invalid")
+            return redirect(url_for("dashboard", _anchor="accounts"))
+        try:
+            q.add_account(platform, label, target)
+        except sqlite3.IntegrityError:
+            flash("account_duplicate")
+            return redirect(url_for("dashboard", _anchor="accounts"))
+        flash("account_added")
+        return redirect(url_for("dashboard", _anchor="accounts"))
+
+    @app.post("/accounts/<account_id>/remove")
+    def remove_account(account_id: str):
+        if not re.fullmatch(r"[a-f0-9]{12}", account_id):
+            abort(404)
+        if not q.remove_account(account_id):
+            abort(404)
+        flash("account_removed")
+        return redirect(url_for("dashboard", _anchor="accounts"))
 
     def run_pipeline(held: FileLock) -> None:
         result = {"state": "brand_error"}
@@ -437,16 +472,22 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
 
     @app.get("/api/v1/platforms")
     def api_platforms():
+        registered = {platform for platform in (account["platform"] for account in q.list_accounts())}
         return jsonify({
             "platforms": [
-                {"name": "youtube", "configured": bool(cfg.youtube), "target": cfg.youtube},
-                {"name": "facebook", "configured": bool(cfg.facebook), "target": cfg.facebook},
-                {"name": "tiktok", "configured": bool(cfg.tiktok), "target": cfg.tiktok},
-                {"name": "mastodon", "configured": bool(cfg.mastodon_account_id),
+                {"name": "youtube", "configured": bool(cfg.youtube or "youtube" in registered), "target": cfg.youtube},
+                {"name": "facebook", "configured": bool(cfg.facebook or "facebook" in registered), "target": cfg.facebook},
+                {"name": "tiktok", "configured": bool(cfg.tiktok or "tiktok" in registered), "target": cfg.tiktok},
+                {"name": "mastodon", "configured": bool(cfg.mastodon_account_id or "mastodon" in registered),
                  "target": cfg.mastodon_account_id},
-                {"name": "bluesky", "configured": bool(cfg.bluesky_did), "target": cfg.bluesky_did},
+                {"name": "bluesky", "configured": bool(cfg.bluesky_did or "bluesky" in registered),
+                 "target": cfg.bluesky_did},
             ]
         })
+
+    @app.get("/api/v1/accounts")
+    def api_accounts():
+        return jsonify({"accounts": q.list_accounts()})
 
     @app.get("/downloads/<item>")
     def download(item: str):

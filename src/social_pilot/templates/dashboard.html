@@ -31,7 +31,30 @@
   <p class="lead">{{ t('Build the kit, check setup progress, and see what is in your publishing queue.', 'جهّز الهوية، وتابع خطوات الإعداد وحالة طابور النشر.') }}</p></div>
   <span class="pill owner" dir="ltr">{{ owner }}</span>
 </section>
-<div class="jump" aria-label="{{ t('Dashboard sections', 'أقسام اللوحة') }}"><a href="#brand">{{ t('Brand setup','إعداد الهوية') }}</a><a href="#checklist">{{ t('Checklist','قائمة الإعداد') }}</a><a href="#queue">{{ t('Queue and reports','الطابور والتقارير') }}</a></div>
+<div class="jump" aria-label="{{ t('Dashboard sections', 'أقسام اللوحة') }}"><a href="#brand">{{ t('Brand setup','إعداد الهوية') }}</a><a href="#accounts">{{ t('Accounts','الحسابات') }}</a><a href="#checklist">{{ t('Checklist','قائمة الإعداد') }}</a><a href="#queue">{{ t('Queue and reports','الطابور والتقارير') }}</a></div>
+<section class="card block" id="accounts">
+ <div class="section-top"><div><p class="eyebrow">02 / {{ t('CONNECTED PROFILES', 'الحسابات المسجلة') }}</p><h2>{{ t('Social accounts', 'حسابات التواصل') }}</h2></div></div>
+ <p>{{ t('Register account names and destination IDs here; passwords are never collected. Before publishing, sign into the matching account in Chrome. Mastodon and Bluesky still require their API credentials in your local environment.', 'سجّل أسماء الحسابات ومعرّفات الوجهات هنا؛ لا نطلب كلمات المرور. قبل النشر، سجّل الدخول إلى الحساب المطابق في Chrome. يتطلب Mastodon وBluesky بيانات API محلية أيضاً.') }}</p>
+ <form method="post" action="{{ url_for('add_account') }}" class="account-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>{{ t('Platform', 'المنصة') }}
+   <select name="platform" required>
+    <option value="youtube">YouTube</option><option value="facebook">Facebook Page</option>
+    <option value="tiktok">TikTok</option><option value="mastodon">Mastodon</option><option value="bluesky">Bluesky</option>
+   </select>
+  </label>
+  <label>{{ t('Account label', 'اسم الحساب') }} <input name="label" maxlength="60" required placeholder="{{ t('My channel', 'قناتي') }}"></label>
+  <label>{{ t('Account ID / exact account name', 'معرّف الحساب / الاسم المطابق') }} <input name="target" maxlength="253" required dir="ltr"></label>
+  <button class="primary">{{ t('Add account', 'إضافة الحساب') }}</button>
+ </form>
+ {% if accounts %}<ul class="records">{% for account in accounts %}<li>
+  <div><b>{{ account.label }}</b> <span class="pill">{{ account.platform }}</span></div>
+  <p class="small"><code>{{ account.account_id }}</code> · <bdi>{{ account.target }}</bdi></p>
+  <form method="post" action="{{ url_for('remove_account',account_id=account.account_id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="ghost">{{ t('Remove', 'حذف') }}</button></form>
+ </li>{% endfor %}</ul>
+ {% else %}<p>{{ t('No accounts registered yet.', 'لم تسجل أي حساب بعد.') }}</p>{% endif %}
+ <p class="small">{{ t('Use the account ID shown above as the "account" value in a job manifest. The worker checks that the signed-in or API account matches before it writes.', 'استخدم معرّف الحساب الظاهر أعلاه كقيمة "account" في ملف المهمة. يتحقق العامل من مطابقة الحساب المسجل قبل النشر.') }}</p>
+</section>
 <section class="workspace-grid" id="brand">
  <div class="card start-card">
   <p class="eyebrow">03 / {{ t('BRAND SETUP', 'إعداد الهوية') }}</p>
