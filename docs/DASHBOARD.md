@@ -2,13 +2,12 @@
 
 [العربية](DASHBOARD.ar.md) · [CLI and worker](../README.md)
 
-## 1. Connect Gmail
+## 1. Connect Gmail without Google Cloud
 
-The dashboard runs on the same machine as Social Pilot. It has one configured Gmail owner and uses the same private data directory, Gmail token and SQLite queue as the CLI. Do **not** expose its port to the internet, a LAN or a reverse proxy.
+The dashboard runs on the same machine as Social Pilot. It has one configured Gmail owner and uses the same private data directory, local IMAP credential and SQLite queue as the CLI. Do **not** expose its port to the internet, a LAN or a reverse proxy.
 
-1. In [Google Cloud](https://console.cloud.google.com/), enable the Gmail API, set up the OAuth consent screen, and add your Gmail address as a test user if the app is in Testing. Set that same address as `SOCIAL_PILOT_GMAIL_ACCOUNT` in `.env`. Keep `SOCIAL_PILOT_LIVE=0` to test without publishing.
-2. Follow [Google's web OAuth instructions](https://developers.google.com/identity/protocols/oauth2/web-server) to create a **Web application** OAuth client with the exact authorized redirect URI `http://127.0.0.1:7860/google/callback`. Save its downloaded JSON as `web-credentials.json` inside `SOCIAL_PILOT_HOME` (default: `~/.social-pilot`). The existing desktop `credentials.json` is still used by the CLI's `auth` command; it is not the dashboard OAuth client. Do not commit either file.
-3. Load your settings and start the dashboard, then open `http://127.0.0.1:7860` on that machine. Select **Continue with Google**, choose the configured account, and approve the requested permissions. With `--port`, change the registered callback and the address you open to match.
+1. Set `SOCIAL_PILOT_GMAIL_ACCOUNT` to the Gmail address in `.env`. Create a Google **app password** in your account security settings (2-Step Verification must be enabled). Do not use your regular Google password. Gmail IMAP must be available for the account.
+2. Load settings and start the dashboard, then open `http://127.0.0.1:7860` on that machine. Enter the app password in the local sign-in form. Social Pilot validates it directly against `imap.gmail.com:993` and stores it in the private data directory. No Google Cloud project, Gmail API enablement, OAuth client, or redirect URI is involved.
 
 ```sh
 uv sync --locked
@@ -16,11 +15,11 @@ set -a; . ./.env; set +a  # Linux/macOS; use $env: variables in PowerShell
 uv run social-pilot web
 ```
 
-![English sign-in: the local landing page shows the Continue with Google button and one-owner notice.](screens/sign-in-en.png)
-
 ### Gmail mailbox
 
-The **Gmail API** page searches the configured mailbox using the official Google API. It defaults to Inbox messages from the last 30 days; Gmail search operators are supported. It displays bounded headers, snippets, plain-text bodies and attachment metadata only; it does not render HTML email or download attachments. The matching owner account is checked before access, and the dashboard requests offline OAuth access so Google can refresh the local token. The page itself only reads; when `SOCIAL_PILOT_REPLY=1`, OAuth also includes `gmail.send` for the existing receipt feature. The local REST API offers `GET /api/v1/gmail/status`, `/labels`, `/messages?q=...&limit=...&page_token=...`, and `/messages/{id}`. All routes require the dashboard owner session and remain loopback-only.
+The **Gmail IMAP** page searches the configured mailbox using Gmail's IMAP `X-GM-RAW` search extension. It defaults to Inbox messages from the last 30 days and displays bounded headers, plain-text bodies, and attachment metadata; it never renders HTML email or persists or returns attachment bytes during mailbox inspection. `SOCIAL_PILOT_REPLY=1` enables receipts through Gmail SMTP over TLS using the same app password. The local REST API offers `GET /api/v1/gmail/status`, `/labels`, `/messages?q=...&limit=...&page_token=...`, and `/messages/{id}`. All routes require the dashboard owner session and remain loopback-only.
+
+The optional **YouTube channel branding** workflow is separate and still uses YouTube Data API OAuth. If you enable it, enable YouTube Data API v3 and save a Desktop OAuth client as `youtube-credentials.json` in `SOCIAL_PILOT_HOME`, then run `social-pilot auth`; Gmail intake, mailbox browsing and receipts do not use Google Cloud APIs.
 
 ## 2. Save settings, then press Start
 
@@ -38,7 +37,7 @@ Open **Settings**. Pick a catalog niche or ask for a recommendation based on int
 
 ## 3. YouTube and publishing status
 
-For supported YouTube branding, enable YouTube Data API v3, set `SOCIAL_PILOT_YOUTUBE_SETUP=1`, and sign in again to grant the additional scope. Create your own channel before applying changes, and set `SOCIAL_PILOT_YOUTUBE_CHANNEL_ID` to the exact channel ID in `.env`. Reload your settings, restart the dashboard, and select **Check channel / refresh preview** for an existing kit or **Start** for a new one. An exact, already approved plan can run unattended with `SOCIAL_PILOT_ZERO_TOUCH=1` and `SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID`. A new plan does not approve itself. Without a pre-approved plan, review the exact current/proposed description, keywords and banner, then select **Approve and apply this preview** for that exact channel. Changed content or channels make a preview stale and require a fresh review. Name, handle and avatar stay in YouTube Studio.
+For supported YouTube branding, enable YouTube Data API v3, set `SOCIAL_PILOT_YOUTUBE_SETUP=1`, create a **Desktop app** OAuth client and save it as `youtube-credentials.json` in `SOCIAL_PILOT_HOME`, then run `social-pilot auth` for the separate YouTube consent. This optional YouTube API setup is the only workflow in this app that needs a Google Cloud project. Create your own channel before applying changes, and set `SOCIAL_PILOT_YOUTUBE_CHANNEL_ID` to the exact channel ID in `.env`. Reload your settings, restart the dashboard, and select **Check channel / refresh preview** for an existing kit or **Start** for a new one. An exact, already approved plan can run unattended with `SOCIAL_PILOT_ZERO_TOUCH=1` and `SOCIAL_PILOT_YOUTUBE_APPROVED_PREVIEW_ID`. A new plan does not approve itself. Without a pre-approved plan, review the exact current/proposed description, keywords and banner, then select **Approve and apply this preview** for that exact channel. Changed content or channels make a preview stale and require a fresh review. Name, handle and avatar stay in YouTube Studio.
 
 If an update was not confirmed, check YouTube Studio. This release does not include a dashboard control to clear an uncertain write. It never retries it automatically. Do not rerun Start to recover an uncertain write.
 

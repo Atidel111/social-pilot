@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import imaplib
 import json
 import re
 import secrets
@@ -11,12 +12,9 @@ from dataclasses import replace
 from datetime import date, timedelta
 from io import BytesIO
 from threading import Thread
-from time import time
 
 from filelock import FileLock, Timeout
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
-from google_auth_oauthlib.flow import Flow
-from googleapiclient.errors import HttpError
 
 from social_publish_mcp.models import PostJob
 from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
@@ -25,7 +23,7 @@ from . import __version__
 from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
-from .gmail_client import MESSAGE_ID, GmailSource, requested_scopes, save_authorization, scopes
+from .gmail_imap import MESSAGE_ID, GmailSource, save_credentials
 from .intelligence import analyze_page, rank_controls
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
@@ -51,21 +49,6 @@ def read_json(q: Queue, key: str, fallback: dict) -> dict:
 
 def write_json(q: Queue, key: str, value: dict) -> None:
     q.set_profile(key, json.dumps(value, ensure_ascii=False))
-
-
-def auth_flow(cfg: Settings, callback: str, *, state: str | None = None, verifier: str | None = None):
-    path = cfg.home / "web-credentials.json"
-    with path.open(encoding="utf-8") as source:
-        data = json.load(source)
-    if "web" not in data:
-        raise ValueError("Use a Google OAuth Web application client for the dashboard")
-    # Never allow a client file to route consent or tokens to a different host.
-    data["web"]["auth_uri"] = "https://accounts.google.com/o/oauth2/v2/auth"
-    data["web"]["token_uri"] = "https://oauth2.googleapis.com/token"
-    flow = Flow.from_client_config(data, requested_scopes(cfg), state=state, code_verifier=verifier,
-                                   autogenerate_code_verifier=verifier is None)
-    flow.redirect_uri = callback
-    return flow
 
 
 def build_workspace(q: Queue, cfg: Settings) -> dict:
@@ -106,7 +89,6 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         if saved_owner != cfg.owner:
             raise ValueError("This data folder belongs to a different dashboard owner")
     origin = f"http://127.0.0.1:{port}"
-    callback = origin + "/google/callback"
     app = Flask(__name__)
     app.config.update(SECRET_KEY=secret or secrets.token_hex(32), TRUSTED_HOSTS=["127.0.0.1"],
                       SESSION_COOKIE_NAME=f"social_pilot_{port}", SESSION_COOKIE_HTTPONLY=True,
@@ -127,7 +109,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
             supplied = request.form.get("csrf", "")
             if not expected or not supplied.isascii() or not hmac.compare_digest(expected, supplied):
                 abort(403)
-        if request.endpoint not in {"home", "locale", "connect", "google_callback", "static"}:
+        if request.endpoint not in {"home", "locale", "connect", "static"}:
             if session.get("owner") != cfg.owner:
                 return redirect(url_for("home"))
         return None
@@ -137,7 +119,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         response.headers.update({"Cache-Control": "no-store", "Referrer-Policy": "same-origin",
                                  "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY",
                                  "Content-Security-Policy": "default-src 'self'; object-src 'none'; base-uri 'none'; "
-                                                            "frame-ancestors 'none'; form-action 'self' https://accounts.google.com"})
+                                                            "frame-ancestors 'none'; form-action 'self'"})
         return response
 
     @app.context_processor
@@ -160,7 +142,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     def home():
         if session.get("owner") == cfg.owner:
             return redirect(url_for("dashboard"))
-        return render_template("login.html", credentials=(cfg.home / "web-credentials.json").is_file())
+        return render_template("login.html", owner=cfg.owner)
 
     @app.post("/language")
     def locale():
@@ -172,39 +154,12 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.post("/connect")
     def connect():
         try:
-            flow = auth_flow(cfg, callback)
-            url, state = flow.authorization_url(
-                prompt="consent select_account",
-                login_hint=cfg.owner,
-                access_type="offline",
-                include_granted_scopes="true",
-            )
-            session["oauth"] = {"state": state, "verifier": flow.code_verifier, "until": int(time()) + 300}
-            return redirect(url)
+            save_credentials(cfg, request.form.get("app_password", ""))
+            return signed_in()
         except Exception as exc:
-            app.logger.warning("Google sign-in could not start (%s)", type(exc).__name__)
-            flash("oauth_error")
+            app.logger.warning("Gmail IMAP sign-in failed (%s)", type(exc).__name__)
+            flash("imap_error")
             return redirect(url_for("home"))
-
-    @app.get("/google/callback")
-    def google_callback():
-        pending = session.pop("oauth", None)
-        state, code = request.args.get("state", ""), request.args.get("code", "")
-        if (not pending or pending["until"] < time() or not state.isascii()
-                or not hmac.compare_digest(state, pending["state"]) or not code or request.args.get("error")):
-            flash("oauth_error")
-            return redirect(url_for("home"))
-        try:
-            with lock():
-                flow = auth_flow(cfg, callback, state=state, verifier=pending["verifier"])
-                flow.fetch_token(code=code, timeout=25)
-                save_authorization(cfg, flow.credentials)
-        except Exception as exc:
-            # OAuth errors can include codes, token data or account identifiers, so only log the class.
-            app.logger.warning("Google sign-in could not finish (%s)", type(exc).__name__)
-            flash("oauth_error")
-            return redirect(url_for("home"))
-        return signed_in()
 
     @app.post("/logout")
     def logout():
@@ -245,17 +200,15 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     def gmail_page_error(exc: Exception) -> tuple[str, int]:
         if isinstance(exc, FileNotFoundError):
             return "gmail_not_connected", 409
+        if isinstance(exc, KeyError):
+            return "Gmail message was not found.", 404
         if isinstance(exc, ValueError):
             return str(exc), 400
-        if isinstance(exc, HttpError):
-            app.logger.warning("Gmail API request failed (HTTP %s)", exc.resp.status)
-            if exc.resp.status == 404:
-                return "Gmail message or resource was not found.", 404
-            if exc.resp.status in {401, 403}:
-                return "Google rejected this request; reconnect and review the granted Gmail permissions.", exc.resp.status
-            return f"Gmail API returned HTTP {exc.resp.status}", 502
-        app.logger.warning("Gmail API request failed (%s)", type(exc).__name__)
-        return "Gmail API request failed; check the local connection and try again.", 502
+        if isinstance(exc, (imaplib.IMAP4.error, OSError)):
+            app.logger.warning("Gmail IMAP request failed (%s)", type(exc).__name__)
+            return "Gmail IMAP login or mailbox request failed; verify IMAP access and the app password.", 502
+        app.logger.warning("Gmail mailbox request failed (%s)", type(exc).__name__)
+        return "Gmail mailbox request failed; check the local connection and try again.", 502
 
     @app.get("/gmail")
     def gmail_page():
@@ -276,7 +229,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
             error, _ = gmail_page_error(exc)
             status = {"email": cfg.owner, "messages_total": 0, "threads_total": 0}
         return render_template("gmail.html", page="gmail", status=status, query=query,
-                               result=result, message=message, error=error, scopes=scopes(cfg))
+                               result=result, message=message, error=error)
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings():
@@ -540,7 +493,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         except Exception as exc:
             error, code = gmail_page_error(exc)
             return jsonify({"connected": False, "owner": cfg.owner, "error": error}), code
-        return jsonify({"connected": True, **status, "scopes": scopes(cfg), "api_read_only": True})
+        return jsonify({"connected": True, **status, "transport": "imap_ssl", "api_read_only": True})
 
     @app.get("/api/v1/gmail/labels")
     def api_gmail_labels():

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import imaplib
 import json
 import logging
 import os
@@ -16,7 +17,8 @@ from social_publish_mcp.server import Service
 from .bluesky import BlueskyPublisher
 from .branding import BrandingError, generate_assets
 from .config import Settings
-from .gmail_client import GmailSource, authorize
+from .gmail_imap import GmailSource
+from .gmail_imap import authorize as authorize_gmail
 from .mastodon import MastodonPublisher
 from .niche import NicheAnswers, choose_niche, proposal_dict
 from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
@@ -24,9 +26,16 @@ from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
 from .worker import BrowserPublisher, UnifiedPublisher, drain, poll
+from .youtube_oauth import authorize as authorize_youtube
 from .youtube_setup import SetupError, setup, setup_status
 
 LOG = logging.getLogger(__name__)
+
+
+def authorize_accounts(cfg: Settings) -> None:
+    authorize_gmail(cfg)
+    if cfg.youtube_setup:
+        authorize_youtube(cfg)
 
 
 def poll_gmail(q: Queue, cfg: Settings) -> int:
@@ -52,11 +61,14 @@ async def operate(command: str, q: Queue, cfg: Settings) -> int:
             except HttpError as exc:
                 code = exc.resp.status
                 if code in {401, 403, 429}:
-                    LOG.error("Gmail returned HTTP %s; worker stopped. Check consent or quota before restarting.", code)
+                    LOG.error("API returned HTTP %s; worker stopped. Check credentials or quota before restarting.", code)
                     return 1
-                LOG.warning("Gmail poll failed (HTTP %s); queued jobs remain local", code)
+                LOG.warning("API poll failed (HTTP %s); queued jobs remain local", code)
             except OSError as exc:
                 LOG.warning("Gmail poll failed (%s); queued jobs remain local", type(exc).__name__)
+            except imaplib.IMAP4.error:
+                LOG.error("Gmail IMAP authentication or mailbox request failed; worker stopped.")
+                return 1
             await drain(q, cfg, publisher)
             await asyncio.sleep(cfg.poll_seconds)
     finally:
@@ -90,7 +102,7 @@ def main(argv: list[str] | None = None) -> int:
     onboard_cmd.add_argument("--style", default="educational", choices=["educational", "entertainment", "reviews"])
     onboard_cmd.add_argument("--hours", type=int, default=5, help="Hours per week you can spend")
     onboard_cmd.add_argument("--brand-hint", default="", help="Optional name/word the brand should build on")
-    onboard_cmd.add_argument("--skip-auth", action="store_true", help="Keep the existing Gmail authorization")
+    onboard_cmd.add_argument("--skip-auth", action="store_true", help="Keep the existing Gmail IMAP connection")
     niche_cmd = subs.add_parser("niche", help="Show the stored or a fresh niche proposal as JSON")
     niche_cmd.add_argument("--interests", default="", help="Re-run selection with new interests instead")
     niche_cmd.add_argument("--languages", default="ar")
@@ -195,8 +207,8 @@ def main(argv: list[str] | None = None) -> int:
                 return int(args.unattended and outcome["state"] not in {"applied", "already_current", "already_applied"})
             if args.command == "onboard":
                 if not args.skip_auth:
-                    authorize(cfg)
-                    print("Gmail authorization saved locally.")
+                    authorize_accounts(cfg)
+                    print("Gmail IMAP credentials saved locally.")
                 result = onboard(q, cfg, _answers_from_args(args), args.brand_hint)
                 print(json.dumps(proposal_dict(result.proposal), ensure_ascii=False, indent=2))
                 print(f"\nBrand kit: {result.kit_paths[1]}")
@@ -206,8 +218,8 @@ def main(argv: list[str] | None = None) -> int:
                     print("YouTube / يوتيوب: social-pilot youtube-setup")
                 return 0
             if args.command == "auth":
-                authorize(cfg)
-                print("Gmail authorization saved locally.")
+                authorize_accounts(cfg)
+                print("Gmail IMAP credentials saved locally.")
             elif args.command == "poll":
                 print(f"Accepted Gmail commands: {poll_gmail(q, cfg)}")
             elif args.command == "dismiss":
@@ -223,13 +235,19 @@ def main(argv: list[str] | None = None) -> int:
         LOG.error("Another worker is active. Stop it before running this command.")
         return 1
     except RefreshError:
-        LOG.error("Google authorization expired or was revoked. Run social-pilot auth again.")
+        LOG.error("Optional YouTube authorization expired or was revoked. Run social-pilot auth again.")
         return 1
     except FileNotFoundError:
-        LOG.error("Required file not found. Check the credentials and token paths in the setup guide.")
+        LOG.error("Required local credentials were not found. Check the setup guide.")
+        return 1
+    except imaplib.IMAP4.error:
+        LOG.error("Gmail IMAP authentication or mailbox request failed. Check the app password and IMAP access.")
+        return 1
+    except OSError as exc:
+        LOG.error("Local or network operation failed (%s). Check the connection and local data folder.", type(exc).__name__)
         return 1
     except HttpError as exc:
-        LOG.error("Google API operation failed (HTTP %s). Check API enablement, consent and quota.", exc.resp.status)
+        LOG.error("Optional YouTube API operation failed (HTTP %s). Check YouTube consent and quota.", exc.resp.status)
         return 1
     except ValueError as exc:
         LOG.error("Invalid configuration or credentials (%s). Check the setup guide.", type(exc).__name__)

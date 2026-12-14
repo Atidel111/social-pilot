@@ -10,13 +10,13 @@ readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
-keywords = ["gmail", "gmail-api", "social-media", "scheduler", "publishing", "youtube", "facebook", "tiktok",
+keywords = ["gmail", "gmail-imap", "social-media", "scheduler", "publishing", "youtube", "facebook", "tiktok",
             "self-hosted", "automation", "mcp"]
 dependencies = [
     # The publishing engine is vendored into this distribution.
     "mcp>=1.10,<2",
     "websockets>=13",
-    # the Gmail layer: Google's official API client (imported lazily, only needed for the real Gmail source)
+    # Optional YouTube channel setup uses Google's official YouTube Data API client.
     "google-api-python-client>=2.100",
     "google-auth-oauthlib>=1.2",
     "google-auth>=2.20",

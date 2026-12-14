@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Replaced Gmail API/OAuth access with direct Gmail IMAP over TLS and SMTP receipts using a locally stored app password; Gmail no longer requires Google Cloud configuration.
+- Added local app-password sign-in, IMAP mailbox search, secure credential storage, and separate YouTube-only OAuth credentials.
+
 ## 0.10.0
 
 - Added bounded page-state intelligence for login, processing, error and verification states.

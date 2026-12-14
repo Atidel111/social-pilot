@@ -1,6 +1,5 @@
 from dataclasses import replace
 from unittest.mock import MagicMock, Mock
-from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from filelock import FileLock
@@ -74,48 +73,31 @@ def test_auth_and_origin_guards(app):
     response = get(c, "/")
     assert response.headers["Cache-Control"] == "no-store"
     assert response.headers["X-Frame-Options"] == "DENY"
-    assert b"Sign in with Google" in response.data
+    assert b"Connect Gmail securely" in response.data
     assert post(c, "/language", {"csrf": "bogus"}).status_code == 403
     assert post(c, "/language", {"lang": "ar"}, Origin="https://evil.example").status_code == 403
     assert post(c, "/language", {"lang": "ar"}).status_code == 302
     assert b'lang="ar" dir="rtl"' in get(c, "/").data
 
 
-def test_google_sign_in_pins_state_verifier_and_owner(app, cfg, monkeypatch):
+def test_local_gmail_app_password_sign_in(app, cfg, monkeypatch):
     c = app.test_client()
     get(c, "/")
-    flow = Mock(code_verifier="verifier")
-    flow.authorization_url.return_value = ("https://accounts.google.com/o/oauth2/v2/auth", "oauth-state")
-    mocked_flow = Mock(return_value=flow)
     save = Mock()
-    monkeypatch.setattr(web, "auth_flow", mocked_flow)
-    monkeypatch.setattr(web, "save_authorization", save)
-    assert post(c, "/connect").location.startswith("https://accounts.google.com/")
-    flow.authorization_url.assert_called_once_with(
-        prompt="consent select_account", login_hint=OWNER, access_type="offline", include_granted_scopes="true",
-    )
-    assert get(c, "/google/callback?state=wrong&code=test").location == "/"
-    flow.fetch_token.assert_not_called()
-    assert get(c, "/google/callback?state=oauth-state&code=test").location == "/"  # one-time state
-    post(c, "/connect")
-    assert get(c, "/google/callback?state=oauth-state&code=test").location == "/dashboard"
-    mocked_flow.assert_called_with(cfg, BASE + "/google/callback", state="oauth-state", verifier="verifier")
-    flow.fetch_token.assert_called_once_with(code="test", timeout=25)
-    save.assert_called_once_with(cfg, flow.credentials)
+    monkeypatch.setattr(web, "save_credentials", save)
+    response = post(c, "/connect", {"app_password": "local-app-password"})
+    assert response.location == "/dashboard"
+    save.assert_called_once_with(cfg, "local-app-password")
     assert get(c, "/dashboard").status_code == 200
     assert post(c, "/logout").location == "/"
     assert get(c, "/settings").location == "/"
 
 
-def test_mismatched_google_account_rejected(app, monkeypatch):
+def test_invalid_local_gmail_password_does_not_sign_in(app, monkeypatch):
     c = app.test_client()
     get(c, "/")
-    flow = Mock(code_verifier="verifier")
-    flow.authorization_url.return_value = ("https://accounts.google.com/o/oauth2/v2/auth", "oauth-state")
-    monkeypatch.setattr(web, "auth_flow", Mock(return_value=flow))
-    monkeypatch.setattr(web, "save_authorization", Mock(side_effect=ValueError("Owner mismatch")))
-    post(c, "/connect")
-    assert get(c, "/google/callback?state=oauth-state&code=test").location == "/"
+    monkeypatch.setattr(web, "save_credentials", Mock(side_effect=ValueError("bad password")))
+    assert post(c, "/connect", {"app_password": "bad"}).location == "/"
     assert get(c, "/dashboard").location == "/"
 
 
@@ -128,41 +110,35 @@ def test_gmail_api_requires_owner_session_and_returns_read_only_data(app, monkey
     source.profile.return_value = {"email": OWNER, "messages_total": 5, "threads_total": 3}
     source.labels.return_value = [{"id": "INBOX", "name": "Inbox"}]
     source.search_messages.return_value = {
-        "messages": [{"id": "abc123", "subject": "Test", "from": "a@example.com", "date": "Today",
+        "messages": [{"id": "123", "subject": "Test", "from": "a@example.com", "date": "Today",
                       "snippet": "<img src=x>", "labels": ["INBOX"], "attachments": []}],
         "next_page_token": "next-page", "result_size_estimate": 1,
     }
-    source.message_summary.return_value = {"id": "abc123", "body_text": "<script>unsafe</script>"}
+    source.message_summary.return_value = {"id": "123", "body_text": "<script>unsafe</script>"}
     monkeypatch.setattr(web, "GmailSource", Mock(return_value=source))
 
     status = get(c, "/api/v1/gmail/status")
     assert status.status_code == 200
     assert status.json["connected"] and status.json["api_read_only"]
+    assert status.json["transport"] == "imap_ssl"
     assert status.json["email"] == OWNER
-    assert "token" not in status.get_data(as_text=True).lower()
+    assert "app_password" not in status.get_data(as_text=True).lower()
     assert get(c, "/api/v1/gmail/labels").json["labels"][0]["id"] == "INBOX"
     messages = get(c, "/api/v1/gmail/messages?q=in%3Ainbox&limit=7&page_token=page")
     assert messages.status_code == 200 and messages.json["result_size_estimate"] == 1
     source.search_messages.assert_called_with("in:inbox", limit=7, page_token="page")
     assert get(c, "/api/v1/gmail/messages/bad!").status_code == 400
-    assert get(c, "/api/v1/gmail/messages/abc123").json["body_text"] == "<script>unsafe</script>"
+    assert get(c, "/api/v1/gmail/messages/123").json["body_text"] == "<script>unsafe</script>"
     page = get(c, "/gmail?q=in%3Ainbox&page_token=next-page")
     assert page.status_code == 200 and b"&lt;img src=x&gt;" in page.data and b"<img src=x>" not in page.data
     source.search_messages.assert_called_with("in:inbox", limit=25, page_token="next-page")
 
 
-def test_google_route_uses_pkce_and_canonical_origin(app, cfg):
-    (cfg.home / "web-credentials.json").write_text('{"web":{"client_id":"demo.apps.googleusercontent.com",'
-                                                  '"client_secret":"dummy","auth_uri":"https://wrong.example",'
-                                                  '"token_uri":"https://wrong.example"}}', encoding="utf-8")
+def test_login_does_not_require_google_cloud_oauth_files(app, cfg):
     c = app.test_client()
-    assert b"Continue with Google" in get(c, "/").data
-    address = urlsplit(post(c, "/connect").location)
-    data = parse_qs(address.query)
-    assert address.netloc == "accounts.google.com"
-    assert data["redirect_uri"] == [BASE + "/google/callback"]
-    assert data["code_challenge_method"] == ["S256"] and data["code_challenge"]
-    assert web.requested_scopes(cfg) == data["scope"][0].split()
+    assert b"Google app password" in get(c, "/").data
+    assert b"does not use Google Cloud" in get(c, "/").data
+    assert not (cfg.home / "web-credentials.json").exists()
 
 
 def test_settings_start_preview_and_receipts(app, cfg, monkeypatch):

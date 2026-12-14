@@ -4,10 +4,10 @@ A unified, self-hosted social publishing application for YouTube, Facebook Pages
 
 Social Pilot combines:
 
-- Gmail intake with strict JSON/CSV job manifests
+- Gmail IMAP intake with strict JSON/CSV job manifests; no Google Cloud project or Gmail API required
 - A durable SQLite queue with explicit review states
 - A bilingual loopback-only Flask dashboard
-- Gmail mailbox search and text-only inspection through Google's official Gmail API
+- Gmail mailbox search and text-only inspection over encrypted IMAP
 - Browser publishing through the vendored Social Publish MCP engine
 - Mastodon video publishing through its documented REST API
 - Bluesky video posts through official AT Protocol XRPC endpoints
@@ -26,6 +26,8 @@ social-pilot web
 ```
 
 Open `http://127.0.0.1:7860`.
+
+Gmail connects directly over IMAP SSL using an app password entered locally; no Google Cloud project or Gmail API setup is required. See the [dashboard guide](docs/DASHBOARD.md) for account requirements. The optional YouTube channel-branding workflow remains a separate YouTube Data API integration.
 
 Live publishing is disabled unless `SOCIAL_PILOT_LIVE=1`, `SOCIAL_PILOT_LIVE_AFTER` is set, and the exact platform targets are pinned. Browser publishing still depends on the platform sessions and Chrome extension prepared by the application. Mastodon requires an HTTPS instance, a scoped access token and the account ID. Bluesky requires the service origin, handle/email, an app password and the account DID; the connector verifies the account before publishing.
 

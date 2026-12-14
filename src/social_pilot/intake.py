@@ -12,7 +12,7 @@ from social_publish_mcp.server import load_jobs_csv
 
 from .bluesky import validate_job as validate_bluesky_job
 from .config import Settings
-from .gmail_client import MAX_BYTES, MAX_MANIFEST_BYTES
+from .gmail_imap import MAX_BYTES, MAX_MANIFEST_BYTES
 from .mail_source import Attachment, BadCommand
 from .mastodon import validate_job as validate_mastodon_job
 

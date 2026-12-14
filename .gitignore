@@ -9,5 +9,8 @@ __pycache__/
 credentials.json
 web-credentials.json
 gmail-token.json
+gmail-imap.json
+youtube-credentials.json
+youtube-token.json
 *.sqlite3*
 dist/

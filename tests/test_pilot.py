@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from social_pilot.config import Settings
-from social_pilot.gmail_client import GmailSource, scopes
+from social_pilot.gmail_imap import GmailSource
 from social_pilot.intake import parse_upload
 from social_pilot.mail_source import Attachment, BadCommand
 from social_pilot.queue import Queue
@@ -222,116 +222,101 @@ def fake_gmail():
     source.owner = "owner@example.com"
     source.reply = True
     source.live_after_ms = 0
-    source.api = MagicMock()
-    return source, source.api.users().messages()
-
-
-def msg(*, labels=("SENT",), sender="owner@example.com", recipient="owner@example.com", subject="[pilot] test"):
-    return {"labelIds": labels, "payload": {"mimeType": "multipart/mixed", "headers": [
-        {"name": "From", "value": sender}, {"name": "To", "value": recipient}, {"name": "Subject", "value": subject},
-    ], "parts": [{"filename": "jobs.json", "mimeType": "application/json", "body": {"attachmentId": "att", "size": 2}}]}}
-
-
-@pytest.mark.parametrize("overrides", [
-    {"labels": ["INBOX"]}, {"labels": ["SENT", "TRASH"]}, {"sender": "stranger@example.com"},
-    {"recipient": "other@example.com"}, {"subject": "Re: [pilot] test"},
-])
-def test_gmail_rejects_before_attachment_download(overrides):
-    source, messages = fake_gmail()
-    messages.get().execute.return_value = msg(**overrides)
-    assert source.attachments("a") is None
-    messages.attachments.assert_not_called()
-
-
-def test_gmail_paginated_discovery_and_attachment_decode():
-    source, messages = fake_gmail()
-    messages.list().execute.side_effect = [{"messages": [{"id": "a"}], "nextPageToken": "p"}, {"messages": [{"id": "b"}]}]
-    assert source.candidates() == ["a", "b"]
-    assert messages.list.call_args.kwargs["pageToken"] == "p"
-    assert messages.list.call_args.kwargs["labelIds"] == ["SENT"]
-    messages.get().execute.return_value = msg()
-    messages.attachments().get().execute.return_value = {"data": "e30"}
-    assert source.attachments("a") == [Attachment("jobs.json", b"{}")]
-    messages.attachments().get().execute.return_value = {"data": "!!"}
-    with pytest.raises(BadCommand):
-        source.attachments("a")
+    source._password = "app-password"
+    source.imap = MagicMock()
+    return source
 
 
 def test_gmail_search_returns_bounded_plain_text_and_attachment_metadata():
-    import base64
+    from email.message import EmailMessage
 
-    source, messages = fake_gmail()
-    messages.list().execute.return_value = {"messages": [{"id": "message_1"}], "nextPageToken": "next"}
-    plain = base64.urlsafe_b64encode(b"Hello <script>not HTML</script>").decode().rstrip("=")
-    rich = base64.urlsafe_b64encode(b"<b>ignored</b>").decode().rstrip("=")
-    messages.get().execute.return_value = {
-        "id": "message_1",
-        "payload": {
-            "mimeType": "multipart/alternative",
-            "headers": [{"name": "Subject", "value": "A message"}],
-            "parts": [
-                {"mimeType": "text/plain", "body": {"data": plain}},
-                {"mimeType": "text/html", "body": {"data": rich}},
-                {"mimeType": "application/pdf", "filename": "report.pdf",
-                 "body": {"attachmentId": "private-data", "size": 42}},
-            ],
-        },
-    }
-
-    result = source.search_messages("in:inbox", limit=3, page_token="previous")
-
-    assert result["messages"][0]["body_text"] == "Hello <script>not HTML</script>"
-    assert result["messages"][0]["attachments"] == [
-        {"filename": "report.pdf", "mime_type": "application/pdf", "size": 42},
+    source = fake_gmail()
+    source.imap.uid.side_effect = [
+        ("OK", [b"10 11 12"]),
+        ("OK", [(b"1 (UID 11 RFC822.SIZE 80)", b"Subject: Selected\r\nFrom: a@example.com\r\n\r\n")]),
     ]
-    assert result["next_page_token"] == "next"
-    assert messages.list.call_args.kwargs["pageToken"] == "previous"
-    messages.attachments.assert_not_called()
+    result = source.search_messages("in:inbox", limit=1, page_token="12")
+    assert result["messages"][0]["id"] == "11"
+    assert result["messages"][0]["subject"] == "Selected"
+    assert result["next_page_token"] == "11"
+    assert source.imap.uid.call_args_list[0].args == (
+        "SEARCH", "CHARSET", "UTF-8", "X-GM-RAW", '"in:inbox"',
+    )
+
+    message = EmailMessage()
+    message["Subject"] = "Message"
+    message["From"] = "a@example.com"
+    message.set_content("Hello <script>plain</script>")
+    message.add_alternative("<b>ignored HTML</b>", subtype="html")
+    message.add_attachment(b"pdfdata", maintype="application", subtype="pdf", filename="report.pdf")
+    source._fetch = MagicMock(return_value=(b"1 (UID 42 RFC822.SIZE 500)", message.as_bytes()))
+    details = source.message_summary("42")
+    assert details["body_text"] == "Hello <script>plain</script>\n"
+    assert details["attachments"] == [{"filename": "report.pdf", "mime_type": "application/pdf", "size": 7}]
+    assert "<b>" not in details["body_text"]
 
 
 @pytest.mark.parametrize(("query", "limit", "token"), [
-    ("x" * 301, 20, None), ("hello\nworld", 20, None), ("hello", 0, None), ("hello", 51, None),
-    ("hello", 20, "bad\npage"),
+    ("x" * 301, 20, None), ("hello\nworld", 20, None), ("hello", 0, None), ("hello", 51, None), ("hello", 20, "bad\npage"),
 ])
 def test_gmail_search_rejects_unsafe_limits(query, limit, token):
-    source, messages = fake_gmail()
+    source = fake_gmail()
     with pytest.raises(ValueError):
         source.search_messages(query, limit=limit, page_token=token)
-    messages.list.assert_not_called()
+    source.imap.uid.assert_not_called()
 
 
-def test_gmail_message_rejects_invalid_id_before_api_call():
-    source, messages = fake_gmail()
+def test_gmail_message_rejects_invalid_id_before_imap_call():
+    source = fake_gmail()
     with pytest.raises(ValueError, match="Invalid Gmail message ID"):
         source.message_summary("../other-user")
-    messages.get.assert_not_called()
+    source.imap.uid.assert_not_called()
 
 
 def test_gmail_message_text_is_bounded_before_decoding():
-    import base64
+    from email.message import EmailMessage
 
-    source, messages = fake_gmail()
-    body = base64.urlsafe_b64encode(b"x" * 100_000).decode()
-    messages.get().execute.return_value = {
-        "id": "message_1",
-        "payload": {"mimeType": "text/plain", "body": {"data": body}},
-    }
-
-    assert len(source.message_summary("message_1")["body_text"]) == 6000
+    source = fake_gmail()
+    message = EmailMessage()
+    message.set_content("x" * 100_000)
+    source._fetch = MagicMock(return_value=(b"1 (UID 1 RFC822.SIZE 100000)", message.as_bytes()))
+    assert len(source.message_summary("1")["body_text"]) <= 6000
 
 
-def test_gmail_recipient_and_scopes(tmp_path):
-    import base64
-    import email
+@pytest.mark.parametrize(("sender", "recipient", "subject"), [
+    ("stranger@example.com", "owner@example.com", "[pilot] test"),
+    ("owner@example.com", "other@example.com", "[pilot] test"),
+    ("owner@example.com", "owner@example.com", "Re: [pilot] test"),
+])
+def test_gmail_intake_rejects_untrusted_messages(sender, recipient, subject):
+    from email.message import EmailMessage
 
-    cfg = Settings(tmp_path)
-    assert len(scopes(cfg)) == 1 and len(scopes(replace(cfg, reply=True))) == 2
-    source, messages = fake_gmail()
-    source.report("Accepted", "abcd")
-    raw = messages.send.call_args.kwargs["body"]["raw"]
-    sent = email.message_from_bytes(base64.urlsafe_b64decode(raw))
-    assert sent["To"] == source.owner and sent["From"] == source.owner
-    assert "[pilot]" not in sent["Subject"].lower()
+    source = fake_gmail()
+    message = EmailMessage()
+    message["From"] = sender
+    message["To"] = recipient
+    message["Subject"] = subject
+    message.add_attachment(b"{}", maintype="application", subtype="json", filename="jobs.json")
+    source._search = MagicMock(return_value=["7"])
+    source._fetch = MagicMock(return_value=(b'1 (UID 7 INTERNALDATE "13-Dec-2026 10:00:00 +0000" RFC822.SIZE 500)',
+                                            message.as_bytes()))
+    assert source.attachments("7") is None
+
+
+def test_gmail_intake_extracts_attachments_only_from_self_sent_commands():
+    from email.message import EmailMessage
+
+    source = fake_gmail()
+    message = EmailMessage()
+    message["From"] = source.owner
+    message["To"] = source.owner
+    message["Subject"] = "[pilot] run"
+    message.add_attachment(b"{}", maintype="application", subtype="json", filename="jobs.json")
+    message.add_attachment(VIDEO.data, maintype="video", subtype="mp4", filename=VIDEO.filename)
+    source._search = MagicMock(return_value=["7"])
+    source._fetch = MagicMock(return_value=(b'1 (UID 7 INTERNALDATE "13-Dec-2026 10:00:00 +0000" RFC822.SIZE 500)',
+                                            message.as_bytes()))
+    assert source.attachments("7") == [Attachment("jobs.json", b"{}"), VIDEO]
 
 
 async def test_browser_adapter_waits_until_matching_session():
@@ -349,8 +334,16 @@ async def test_browser_adapter_waits_until_matching_session():
 
 
 def test_live_cutover_skips_old_messages(tmp_path):
-    source, messages = fake_gmail()
-    source.live_after_ms = 1000
-    messages.get().execute.return_value = {**msg(), "internalDate": "999"}
-    assert source.attachments("old") is None
-    messages.attachments.assert_not_called()
+    from email.message import EmailMessage
+
+    source = fake_gmail()
+    source.live_after_ms = 2_000_000_000_000
+    message = EmailMessage()
+    message["From"] = source.owner
+    message["To"] = source.owner
+    message["Subject"] = "[pilot] run"
+    message.add_attachment(b"{}", maintype="application", subtype="json", filename="jobs.json")
+    source._search = MagicMock(return_value=["7"])
+    source._fetch = MagicMock(return_value=(b'1 (UID 7 INTERNALDATE "13-Dec-2026 10:00:00 +0000" RFC822.SIZE 500)',
+                                            message.as_bytes()))
+    assert source.attachments("7") is None

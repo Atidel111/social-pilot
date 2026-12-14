@@ -8,8 +8,8 @@ import pytest
 from googleapiclient.errors import HttpError
 
 from social_pilot.config import Settings
-from social_pilot.gmail_client import YOUTUBE_SCOPE, authorize, scopes
 from social_pilot.queue import Queue
+from social_pilot.youtube_oauth import YOUTUBE_SCOPE, authorize, scopes
 from social_pilot.youtube_setup import (
     Draft,
     SetupError,
@@ -57,35 +57,31 @@ def test_default_does_not_request_youtube_or_touch_api(tmp_path):
         setup(Queue(tmp_path), cfg)
 
 
-def test_scope_opt_in_and_no_write_when_grant_missing(tmp_path, monkeypatch):
+def test_youtube_oauth_requests_only_youtube_scope(tmp_path, monkeypatch):
     cfg = Settings(tmp_path, youtube_setup=True)
     flow_factory = Mock()
     flow = flow_factory.from_client_secrets_file.return_value
     flow.run_local_server.return_value.granted_scopes = scopes(cfg)
-    monkeypatch.setattr("social_pilot.gmail_client.InstalledAppFlow", flow_factory)
-    with pytest.raises(ValueError, match="did not grant"):
-        authorize(cfg)
-    assert flow_factory.from_client_secrets_file.call_args.args[1] == [*scopes(cfg), YOUTUBE_SCOPE]
-    assert not (tmp_path / "gmail-token.json").exists()
+    flow.run_local_server.return_value.to_json.return_value = json.dumps({"scopes": scopes(cfg)})
+    monkeypatch.setattr("social_pilot.youtube_oauth.InstalledAppFlow", flow_factory)
+    authorize(cfg)
+    assert flow_factory.from_client_secrets_file.call_args.args[1] == [YOUTUBE_SCOPE]
+    assert (tmp_path / "youtube-token.json").is_file()
 
 
-def test_youtube_token_requires_scope_and_matching_gmail(local, monkeypatch):
+def test_youtube_token_requires_scope(local, monkeypatch):
     _, cfg = local
-    token = cfg.home / "gmail-token.json"
-    token.write_text(json.dumps({"scopes": scopes(cfg)}), encoding="utf-8")
+    token = cfg.home / "youtube-token.json"
+    token.write_text(json.dumps({"scopes": []}), encoding="utf-8")
     with pytest.raises(SetupError, match="missing"):
         youtube_api(cfg)
-    token.write_text(json.dumps({"scopes": [*scopes(cfg), YOUTUBE_SCOPE]}), encoding="utf-8")
+    token.write_text(json.dumps({"scopes": [YOUTUBE_SCOPE]}), encoding="utf-8")
     creds = Mock()
     monkeypatch.setattr("social_pilot.youtube_setup.Credentials.from_authorized_user_info", Mock(return_value=creds))
-    gmail = Mock(side_effect=ValueError("wrong account"))
     build = Mock()
-    monkeypatch.setattr("social_pilot.youtube_setup.GmailSource", gmail)
     monkeypatch.setattr("social_pilot.youtube_setup.build", build)
-    with pytest.raises(ValueError, match="wrong account"):
-        youtube_api(cfg)
-    gmail.assert_called_once_with(cfg, creds)
-    build.assert_not_called()
+    assert youtube_api(cfg) is build.return_value
+    build.assert_called_once()
 
 
 def test_manual_creation_without_write(local):

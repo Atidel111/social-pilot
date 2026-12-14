@@ -6,17 +6,19 @@
   <h1>{{ t('Your channels, one workspace.', 'قنواتك في مكان واحد.') }}</h1>
   <p class="lead">{{ t('Build your brand, set up the accounts you own, and follow your publishing queue from a dashboard on your machine.', 'جهّز هويتك وحساباتك، وتابع طابور النشر من لوحة تعمل على جهازك.') }}</p>
  </div>
- <section class="card login-card" aria-labelledby="google-title">
+ <section class="card login-card" aria-labelledby="gmail-title">
   <p class="eyebrow">01 / {{ t('CONNECT', 'الربط') }}</p>
-  <h2 id="google-title">{{ t('Sign in with Google', 'سجّل الدخول عبر Google') }}</h2>
-  <p>{{ t('Only the Gmail owner configured on this machine can sign in.', 'يمكن فقط لمالك Gmail المحدّد في إعدادات هذا الجهاز تسجيل الدخول.') }}</p>
-  {% if credentials %}<form method="post" action="{{ url_for('connect') }}" class="buttons">
+  <h2 id="gmail-title">{{ t('Connect Gmail securely', 'اربط Gmail بأمان') }}</h2>
+  <p>{{ t('Configured account:', 'الحساب المحدد:') }} <bdi>{{ owner }}</bdi></p>
+  <p>{{ t('Use a Google app password. Social Pilot connects directly to Gmail over encrypted IMAP; it does not use Google Cloud, Gmail API, a browser login, or your regular Google password.', 'استخدم كلمة مرور تطبيق Google. يتصل Social Pilot مباشرةً بـ Gmail عبر IMAP مشفر؛ ولا يستخدم Google Cloud أو Gmail API أو تسجيل دخول المتصفح أو كلمة مرور Google المعتادة.') }}</p>
+  <form method="post" action="{{ url_for('connect') }}" class="buttons">
     <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button class="primary">{{ t('Continue with Google', 'متابعة عبر Google') }}</button>
-  </form>{% else %}
-   <p class="notice">{{ t('Add the Google Web OAuth client as web-credentials.json to continue.', 'أضف ملف عميل Google OAuth للويب باسم web-credentials.json للمتابعة.') }}</p>
-  {% endif %}
-  <p class="small">{{ t('Your access token stays on this machine. No social account is created for you.', 'يبقى رمز الوصول على هذا الجهاز. لا تُنشئ المنصة أي حساب اجتماعي نيابة عنك.') }}</p>
+    <label>{{ t('Google app password', 'كلمة مرور تطبيق Google') }}
+     <input type="password" name="app_password" autocomplete="off" maxlength="256" required>
+    </label>
+    <button class="primary">{{ t('Connect Gmail', 'ربط Gmail') }}</button>
+  </form>
+  <p class="small">{{ t('Create an app password in your Google Account security settings (2-Step Verification must be on). It is stored only in this machine’s private Social Pilot data folder.', 'أنشئ كلمة مرور تطبيق من إعدادات أمان حساب Google (يجب تفعيل التحقق بخطوتين). تُحفظ محلياً فقط في مجلد بيانات Social Pilot الخاص.') }}</p>
  </section>
 </section>
 {% endblock %}

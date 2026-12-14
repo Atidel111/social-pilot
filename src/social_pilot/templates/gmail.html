@@ -1,30 +1,34 @@
 {% extends 'base.html' %}
-{% block title %}Gmail API | Social Pilot{% endblock %}
+{% block title %}Gmail IMAP | Social Pilot{% endblock %}
 {% block content %}
 <section class="hero" aria-labelledby="gmail-title">
  <div>
-  <p class="eyebrow">GOOGLE GMAIL API</p>
+  <p class="eyebrow">GMAIL OVER IMAP SSL</p>
   <h1 id="gmail-title">{{ t('Gmail workspace', 'مساحة Gmail') }}</h1>
-  <p class="lead">{{ t('Search and inspect your mailbox through Google OAuth and the official Gmail API. This screen never asks for your Google password.', 'ابحث في بريدك واعرض الرسائل عبر OAuth الرسمي من Google وGmail API. لا تطلب هذه الصفحة كلمة مرور Google.') }}</p>
+  <p class="lead">{{ t('Search and inspect your mailbox over encrypted IMAP using a Google app password. No Google Cloud project or Gmail API is involved.', 'ابحث في بريدك واعرض الرسائل عبر IMAP مشفر باستخدام كلمة مرور تطبيق Google. لا حاجة إلى مشروع Google Cloud أو Gmail API.') }}</p>
  </div>
  <span class="pill" dir="ltr">{{ status.email }}</span>
 </section>
 {% if error %}
  <p class="notice" role="alert">{% if error == 'gmail_not_connected' %}{{ t('Gmail is not connected. Sign in again to authorize access.', 'Gmail غير مربوط. سجّل الدخول مجدداً للسماح بالوصول.') }}{% else %}{{ t('Gmail request failed:', 'تعذر طلب Gmail:') }} <bdi>{{ error }}</bdi>{% endif %}</p>
- {% if error == 'gmail_not_connected' %}<form method="post" action="{{ url_for('connect') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">{{ t('Reconnect Google account', 'أعد ربط حساب Google') }}</button></form>{% endif %}
+ {% if error == 'gmail_not_connected' %}<form method="post" action="{{ url_for('connect') }}" class="buttons">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>{{ t('Google app password', 'كلمة مرور تطبيق Google') }}<input type="password" name="app_password" autocomplete="off" maxlength="256" required></label>
+  <button class="primary">{{ t('Reconnect Gmail', 'أعد ربط Gmail') }}</button>
+ </form>{% endif %}
 {% else %}
  <section class="workspace-grid block">
   <div class="card">
    <p class="eyebrow">{{ t('ACCOUNT', 'الحساب') }}</p>
    <h2 dir="ltr">{{ status.email }}</h2>
-   <p>{{ t('Mailbox messages', 'رسائل البريد') }}: {{ status.messages_total }} · {{ t('Threads', 'المحادثات') }}: {{ status.threads_total }}</p>
+   <p>{{ t('Mailbox messages', 'رسائل البريد') }}: {{ status.messages_total }}</p>
    <span class="pill">{{ t('Mailbox page is read-only', 'صفحة البريد للقراءة فقط') }}</span>
   </div>
   <div class="card">
-   <p class="eyebrow">{{ t('PERMISSIONS', 'الصلاحيات') }}</p>
-   <h2>{{ t('OAuth access', 'صلاحية OAuth') }}</h2>
-   <ul>{% for scope in scopes %}<li><code>{{ scope }}</code></li>{% endfor %}</ul>
-   <p class="small">{{ t('Tokens stay in your local Social Pilot data folder. Messages and attachments are not sent to an AI provider. If SOCIAL_PILOT_REPLY is enabled, the existing receipt feature also requests Gmail send permission.', 'تبقى الرموز في مجلد بيانات Social Pilot المحلي. لا تُرسل الرسائل أو المرفقات إلى مزود ذكاء اصطناعي. إذا فُعّل SOCIAL_PILOT_REPLY فميزة الإيصالات الحالية تطلب أيضاً صلاحية إرسال Gmail.') }}</p>
+   <p class="eyebrow">{{ t('CONNECTION', 'الاتصال') }}</p>
+   <h2>{{ t('Encrypted IMAP', 'IMAP مشفر') }}</h2>
+   <p>{{ t('Google mail servers only', 'خوادم بريد Google فقط') }}: <code>imap.gmail.com:993</code></p>
+   <p class="small">{{ t('The app password stays in your local data folder. Messages and attachments are not sent to an AI provider.', 'تبقى كلمة مرور التطبيق في مجلد البيانات المحلي. لا تُرسل الرسائل أو المرفقات إلى مزود ذكاء اصطناعي.') }}</p>
   </div>
  </section>
  <section class="card block" id="search">
@@ -40,7 +44,7 @@
    {% if result.messages %}<ul class="records">{% for item in result.messages %}<li>
     <div><bdi>{{ item.subject or t('(no subject)', '(بلا موضوع)') }}</bdi><span class="pill">{{ item.labels|join(', ') }}</span></div>
     <p><bdi>{{ item.from }}</bdi> · <bdi>{{ item.date }}</bdi></p>
-    <p class="small" dir="auto">{{ item.snippet }}</p>
+    {% if item.snippet %}<p class="small" dir="auto">{{ item.snippet }}</p>{% endif %}
     <a href="{{ url_for('gmail_page',q=query,message=item.id) }}">{{ t('Inspect text-only details', 'عرض التفاصيل النصية') }}</a>
     {% if item.attachments %}<p class="small">{{ t('Attachments (metadata only)', 'المرفقات (بيانات وصفية فقط)') }}:
      {% for attachment in item.attachments %}<bdi>{{ attachment.filename or attachment.mime_type }}</bdi> ({{ attachment.size }} bytes){% if not loop.last %}, {% endif %}{% endfor %}

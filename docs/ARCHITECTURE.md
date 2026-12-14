@@ -3,7 +3,7 @@
 ## 0.2 growth layer
 
 ```text
-onboard -> Gmail OAuth (same desktop consent as 0.1)
+onboard -> Gmail IMAP app password (YouTube OAuth optional)
   -> niche advisor (heuristic catalog | operator-configured OpenAI-compatible provider)
   -> brand kit (deterministic names/handles/bios/keywords per platform -> brand/brand-kit.{md,json})
   -> guided setup checklist (SQLite setup_steps; manual account creation stays manual)
@@ -19,7 +19,7 @@ seo "topic" -> per-platform metadata clamped to the engine's limits -> optional 
 ## 0.1 queue and intake
 
 ```text
-Gmail REST (sent, self-addressed commands only)
+Gmail IMAP SSL (sent, self-addressed commands only)
   -> bounded attachment reader -> strict CSV/JSON -> pinned Social Publish MCP validation
   -> SQLite intake + one row per target -> serial worker -> local Chrome extension -> platform
 ```
@@ -39,21 +39,20 @@ scheduled-post support. The implementation follows Bluesky's
 and [video embed](https://github.com/bluesky-social/atproto/blob/main/packages/api/lexicons/app/bsky/embed/video.json)
 lexicons.
 
-## Why this Gmail base
+## Gmail transport
 
-The selected repo is [googleapis/google-api-python-client](https://github.com/googleapis/google-api-python-client). It is the official Python client for the [Gmail API](https://developers.google.com/workspace/gmail/api/reference/rest/v1/users.messages/list), not a rehost of Gmail. Python can call the official messages endpoints directly with desktop OAuth, without giving the mailbox to an intermediary service or opening another listener. A small `MailSource` interface separates the input from the queue. A `Publisher` interface separates the browser adapter from the worker. Neither interface needs a language model.
-
-| Candidate | Fit for this release |
-| --- | --- |
-| [shinzo-labs/gmail-mcp](https://github.com/shinzo-labs/gmail-mcp) | Self-hostable, but a separate TypeScript MCP layer adds a runtime and a wider tool surface than needed. |
-| [quinnjr/gmail-mcp](https://github.com/quinnjr/gmail-mcp) | Self-hostable Streamable HTTP MCP with broad Gmail coverage; extra protocol, service and auth boundary for a single mailbox. |
-| [GongRzhe Gmail-MCP-Server](https://github.com/GongRzhe/Gmail-MCP-Server) | Archived; not selected as a dependency. |
-| [mkpoli/gmail-mcp](https://github.com/mkpoli/gmail-mcp) | Cloudflare Workers architecture does not match a local Python worker. |
-| [Google Gmail MCP](https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server) | Google's remote MCP endpoint is meant for agent clients; it isn't the local service requested. |
+Gmail intake and the mailbox dashboard use Python's standard-library IMAP client
+over TLS to `imap.gmail.com:993`. Gmail's `X-GM-RAW` extension provides the same
+search operators as the mailbox UI. A Google app password is saved locally with
+owner-only file permissions; it is never sent anywhere except Google's IMAP
+server. Optional receipts use SMTP over TLS to `smtp.gmail.com:465`. This avoids
+Gmail API scopes, Google Cloud project setup, OAuth client files and third-party
+MCP services. App passwords require Google 2-Step Verification and may be
+unavailable for some managed or Advanced Protection accounts.
 
 ## Trust and failure handling
 
-- OAuth authorizes the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then the message's Gmail system labels and exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate. Intake normally uses [gmail.readonly](https://developers.google.com/workspace/gmail/api/auth/scopes). Optional receipts add `gmail.send` and use a fixed self-recipient and a fixed subject that cannot match the command filter.
+- IMAP authenticates the exact primary Gmail account in the operator configuration. Search is restricted to `SENT`, then exact From/To and subject are independently checked before any attachment download. No commands are accepted from the incoming inbox. An authorized or compromised mailbox can still submit commands, so use a dedicated account where appropriate.
 - No URLs, local paths, arbitrary options, email-body instructions, commands, forwarded email parts, or third-party addresses are followed. Bank on the integrity of the dedicated OS account and media folder; don't run the worker on a hostile multi-user host or expose the Chrome debug transport. Authorization and status exports remain local.
 - Optional manifest options: YouTube `visibility` (text), `made_for_kids` (boolean), `altered_content` (boolean); TikTok `visibility` (text), `ai_generated` (boolean), `allow_comments` (boolean); Facebook `allow_remix` (boolean). Mastodon posts use a caption and optional schedule; Bluesky posts require MP4 and do not support scheduling. Destinations come from env, not the manifest. Jobs are revalidated before dispatch.
 - Intake and job rows commit in one transaction. A processed Gmail ID is not re-enqueued. A new Gmail message is a new submission, so sending the same file in a fresh message can intentionally post again. Receipts are best effort and are not sent twice after an uncertain send. A worker lock and atomic queue claim guard concurrent execution.
@@ -61,7 +60,7 @@ The selected repo is [googleapis/google-api-python-client](https://github.com/go
 
 ## Limits
 
-One Gmail account and a local CLI worker. No inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
+One Gmail account and a local CLI worker/dashboard. No inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
 
 ## Channel artwork (0.4)
 
@@ -81,8 +80,8 @@ rename through the Data API; those steps stay guided in Studio, and the preview 
 ## YouTube setup (0.3)
 
 `youtube-setup` is a local operator command, independent of the queue and Chrome.
-YouTube OAuth is off by default. When enabled, the command checks the same token
-against Gmail, then queries `channels.list(mine=True)` for an exact channel ID.
+YouTube OAuth is off by default. When enabled, the command uses a separate
+YouTube-only OAuth token, then queries `channels.list(mine=True)` for an exact channel ID.
 It binds approval to the account, selected channel, current branding and proposed
 values; it never auto-selects a target for a write. `channels.update` replaces
 the branding part, so the code carries through known settings and stops on
@@ -110,19 +109,19 @@ Name, handle and avatar changes use the bilingual manual checklist and are not s
 ## Local dashboard (0.6)
 
 Flask renders server-side pages and Waitress listens on the literal IPv4 loopback
-address. The exact host and port, CSRF tokens, Google OAuth state and PKCE, owner
-matching via Gmail's profile API, and no-store responses are enforced. The local
+address. The exact host and port, CSRF tokens, local app-password validation over
+IMAP TLS, owner matching, and no-store responses are enforced. The local
 server is not a multi-user service. A session holds no Gmail or YouTube token.
-Both clients read the locally stored Gmail authorization; the dashboard uses a
-Web application OAuth client with an exact callback and the CLI uses a desktop
-client. The data directory is pinned to the dashboard owner once initialized.
+Both clients read the locally stored IMAP app password. The optional YouTube
+branding workflow uses its own separate OAuth credential; Gmail does not need
+Google Cloud or a Gmail API client. The data directory is pinned to the
+dashboard owner once initialized.
 
-The Gmail page and `/api/v1/gmail/*` routes use the official Google API client.
-OAuth requests offline access and account selection while retaining the existing
-Gmail scopes. Mailbox search is bounded and paginated; message summaries expose
+The Gmail page and `/api/v1/gmail/*` routes use IMAP over TLS. Mailbox search is
+bounded and paginated; message summaries expose
 only bounded headers, a snippet, plain text, and attachment metadata. They never
 render HTML or download attachments. These dashboard features are read-only;
-optional receipt sending remains the only feature that can request `gmail.send`.
+optional receipt sending uses SMTP over TLS and the same app password.
 
 The worker has its own lock so it can poll and publish while setup runs. A setup
 lock shared with the CLI prevents overlapping auth, setup and YouTube writes. A

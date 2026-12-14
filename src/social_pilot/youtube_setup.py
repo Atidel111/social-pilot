@@ -19,9 +19,9 @@ from googleapiclient.http import MediaIoBaseUpload
 
 from .branding import MAX_BANNER_BYTES, PNG_SIG, BrandingError, banner_asset
 from .config import Settings
-from .gmail_client import YOUTUBE_SCOPE, GmailSource, scopes
 from .queue import Queue
 from .setup_guide import mark_done
+from .youtube_oauth import YOUTUBE_SCOPE, scopes
 
 CREATE_GUIDE = "https://support.google.com/youtube/answer/1646861"
 PROFILE_GUIDE = "https://support.google.com/youtube/answer/2657964"
@@ -91,15 +91,13 @@ def load_draft(cfg: Settings) -> Draft:
 
 def youtube_api(cfg: Settings):
     try:
-        token = cfg.home / "gmail-token.json"
+        token = cfg.home / "youtube-token.json"
         saved = json.loads(token.read_text(encoding="utf-8"))
         if YOUTUBE_SCOPE not in (saved.get("scopes") or []):
-            raise SetupError("YouTube consent is missing. With setup enabled, rerun social-pilot auth.")
-        creds = Credentials.from_authorized_user_info(saved, [*scopes(cfg), YOUTUBE_SCOPE])
+            raise SetupError("YouTube consent is missing. With setup enabled, run social-pilot auth.")
+        creds = Credentials.from_authorized_user_info(saved, scopes(cfg))
     except (ValueError, FileNotFoundError) as exc:
-        raise SetupError("YouTube consent is missing or invalid. With setup enabled, rerun social-pilot auth.") from exc
-    with GmailSource(cfg, creds):
-        pass  # Verify the same credential's Gmail address before using it on YouTube.
+        raise SetupError("YouTube consent is missing or invalid. With setup enabled, run social-pilot auth.") from exc
     return build("youtube", "v3", cache_discovery=False, static_discovery=True,
                  http=google_auth_httplib2.AuthorizedHttp(creds, http=httplib2.Http(timeout=20), max_refresh_attempts=0))
 

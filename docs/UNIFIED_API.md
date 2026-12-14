@@ -39,7 +39,7 @@ The response contains `valid` and a list of `problems`.
 
 ## Gmail mailbox
 
-All Gmail endpoints require the signed-in dashboard owner session and the configured Gmail OAuth token. Search uses Gmail query syntax, is limited to 50 results per page, and defaults to `in:inbox newer_than:30d` when `q` is omitted or empty. Message responses include bounded headers, plain-text body and attachment metadata; attachment bytes and HTML bodies are never returned.
+All Gmail endpoints require the signed-in dashboard owner session and a valid local Gmail app password for IMAP over TLS. Search uses Gmail query syntax, is limited to 50 results per page, and defaults to `in:inbox newer_than:30d` when `q` is omitted or empty. Message responses include bounded headers, plain-text body and attachment metadata; attachment bytes and HTML bodies are never returned. Gmail Cloud API enablement and OAuth credentials are not required.
 
 ```http
 GET /api/v1/gmail/status
@@ -48,7 +48,7 @@ GET /api/v1/gmail/messages?q=in%3Ainbox&limit=20&page_token=...
 GET /api/v1/gmail/messages/{message_id}
 ```
 
-`limit` must be between 1 and 50. Supply the returned `next_page_token` as `page_token` for the next page. Tokens and OAuth credentials are never included in responses. The Gmail page and these endpoints only perform reads; the existing optional receipt workflow may request the separate `gmail.send` scope when `SOCIAL_PILOT_REPLY=1`.
+`limit` must be between 1 and 50. Supply the returned `next_page_token` as `page_token` for the next page. App passwords are never included in responses. The Gmail page and these endpoints only perform reads; the existing optional receipt workflow sends mail over SMTP when `SOCIAL_PILOT_REPLY=1`.
 
 ## Selecting a registered account in a job
 
