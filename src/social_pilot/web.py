@@ -16,6 +16,7 @@ from time import time
 from filelock import FileLock, Timeout
 from flask import Flask, abort, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from google_auth_oauthlib.flow import Flow
+from googleapiclient.errors import HttpError
 
 from social_publish_mcp.models import PostJob
 from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
@@ -24,7 +25,7 @@ from . import __version__
 from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
-from .gmail_client import requested_scopes, save_authorization
+from .gmail_client import MESSAGE_ID, GmailSource, requested_scopes, save_authorization, scopes
 from .intelligence import analyze_page, rank_controls
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
@@ -172,7 +173,12 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     def connect():
         try:
             flow = auth_flow(cfg, callback)
-            url, state = flow.authorization_url(prompt="consent", login_hint=cfg.owner)
+            url, state = flow.authorization_url(
+                prompt="consent select_account",
+                login_hint=cfg.owner,
+                access_type="offline",
+                include_granted_scopes="true",
+            )
             session["oauth"] = {"state": state, "verifier": flow.code_verifier, "until": int(time()) + 300}
             return redirect(url)
         except Exception as exc:
@@ -235,6 +241,42 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                                preview=saved_preview, yt_enabled=cfg.youtube_setup,
                                downloads={key for key, (path, _) in FILES.items() if (cfg.home / path).is_file()
                                           and (run.get("state") == "ready" or not run)})
+
+    def gmail_page_error(exc: Exception) -> tuple[str, int]:
+        if isinstance(exc, FileNotFoundError):
+            return "gmail_not_connected", 409
+        if isinstance(exc, ValueError):
+            return str(exc), 400
+        if isinstance(exc, HttpError):
+            app.logger.warning("Gmail API request failed (HTTP %s)", exc.resp.status)
+            if exc.resp.status == 404:
+                return "Gmail message or resource was not found.", 404
+            if exc.resp.status in {401, 403}:
+                return "Google rejected this request; reconnect and review the granted Gmail permissions.", exc.resp.status
+            return f"Gmail API returned HTTP {exc.resp.status}", 502
+        app.logger.warning("Gmail API request failed (%s)", type(exc).__name__)
+        return "Gmail API request failed; check the local connection and try again.", 502
+
+    @app.get("/gmail")
+    def gmail_page():
+        query = request.args.get("q", "in:inbox newer_than:30d")[:300]
+        message_id = request.args.get("message", "")
+        page_token = request.args.get("page_token") or None
+        result = None
+        message = None
+        error = ""
+        try:
+            with GmailSource(cfg) as source:
+                status = source.profile()
+                if message_id:
+                    message = source.message_summary(message_id)
+                else:
+                    result = source.search_messages(query, limit=25, page_token=page_token)
+        except Exception as exc:
+            error, _ = gmail_page_error(exc)
+            status = {"email": cfg.owner, "messages_total": 0, "threads_total": 0}
+        return render_template("gmail.html", page="gmail", status=status, query=query,
+                               result=result, message=message, error=error, scopes=scopes(cfg))
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings():
@@ -489,6 +531,51 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.get("/api/v1/accounts")
     def api_accounts():
         return jsonify({"accounts": q.list_accounts()})
+
+    @app.get("/api/v1/gmail/status")
+    def api_gmail_status():
+        try:
+            with GmailSource(cfg) as source:
+                status = source.profile()
+        except Exception as exc:
+            error, code = gmail_page_error(exc)
+            return jsonify({"connected": False, "owner": cfg.owner, "error": error}), code
+        return jsonify({"connected": True, **status, "scopes": scopes(cfg), "api_read_only": True})
+
+    @app.get("/api/v1/gmail/labels")
+    def api_gmail_labels():
+        try:
+            with GmailSource(cfg) as source:
+                return jsonify({"labels": source.labels()})
+        except Exception as exc:
+            error, code = gmail_page_error(exc)
+            return jsonify({"error": error}), code
+
+    @app.get("/api/v1/gmail/messages")
+    def api_gmail_messages():
+        query = request.args.get("q", "in:inbox newer_than:30d")
+        try:
+            limit = int(request.args.get("limit", "20"))
+            page_token = request.args.get("page_token") or None
+            with GmailSource(cfg) as source:
+                result = source.search_messages(query, limit=limit, page_token=page_token)
+        except Exception as exc:
+            error, code = gmail_page_error(exc)
+            return jsonify({"error": error}), code
+        return jsonify(result)
+
+    @app.get("/api/v1/gmail/messages/<message_id>")
+    def api_gmail_message(message_id: str):
+        if not MESSAGE_ID.fullmatch(message_id):
+            return jsonify({"error": "Invalid Gmail message ID"}), 400
+        try:
+            with GmailSource(cfg) as source:
+                message = source.message_summary(message_id)
+        except Exception as exc:
+            error, code = gmail_page_error(exc)
+            return jsonify({"error": error}), code
+        return jsonify(message)
+
 
     @app.post("/api/v1/intelligence/analyze")
     def api_intelligence_analyze():

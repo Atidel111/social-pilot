@@ -1,5 +1,5 @@
 from dataclasses import replace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -91,7 +91,9 @@ def test_google_sign_in_pins_state_verifier_and_owner(app, cfg, monkeypatch):
     monkeypatch.setattr(web, "auth_flow", mocked_flow)
     monkeypatch.setattr(web, "save_authorization", save)
     assert post(c, "/connect").location.startswith("https://accounts.google.com/")
-    flow.authorization_url.assert_called_once_with(prompt="consent", login_hint=OWNER)
+    flow.authorization_url.assert_called_once_with(
+        prompt="consent select_account", login_hint=OWNER, access_type="offline", include_granted_scopes="true",
+    )
     assert get(c, "/google/callback?state=wrong&code=test").location == "/"
     flow.fetch_token.assert_not_called()
     assert get(c, "/google/callback?state=oauth-state&code=test").location == "/"  # one-time state
@@ -115,6 +117,38 @@ def test_mismatched_google_account_rejected(app, monkeypatch):
     post(c, "/connect")
     assert get(c, "/google/callback?state=oauth-state&code=test").location == "/"
     assert get(c, "/dashboard").location == "/"
+
+
+def test_gmail_api_requires_owner_session_and_returns_read_only_data(app, monkeypatch):
+    c = app.test_client()
+    assert get(c, "/api/v1/gmail/status").location == "/"
+    sign_in(c)
+    source = MagicMock()
+    source.__enter__.return_value = source
+    source.profile.return_value = {"email": OWNER, "messages_total": 5, "threads_total": 3}
+    source.labels.return_value = [{"id": "INBOX", "name": "Inbox"}]
+    source.search_messages.return_value = {
+        "messages": [{"id": "abc123", "subject": "Test", "from": "a@example.com", "date": "Today",
+                      "snippet": "<img src=x>", "labels": ["INBOX"], "attachments": []}],
+        "next_page_token": "next-page", "result_size_estimate": 1,
+    }
+    source.message_summary.return_value = {"id": "abc123", "body_text": "<script>unsafe</script>"}
+    monkeypatch.setattr(web, "GmailSource", Mock(return_value=source))
+
+    status = get(c, "/api/v1/gmail/status")
+    assert status.status_code == 200
+    assert status.json["connected"] and status.json["api_read_only"]
+    assert status.json["email"] == OWNER
+    assert "token" not in status.get_data(as_text=True).lower()
+    assert get(c, "/api/v1/gmail/labels").json["labels"][0]["id"] == "INBOX"
+    messages = get(c, "/api/v1/gmail/messages?q=in%3Ainbox&limit=7&page_token=page")
+    assert messages.status_code == 200 and messages.json["result_size_estimate"] == 1
+    source.search_messages.assert_called_with("in:inbox", limit=7, page_token="page")
+    assert get(c, "/api/v1/gmail/messages/bad!").status_code == 400
+    assert get(c, "/api/v1/gmail/messages/abc123").json["body_text"] == "<script>unsafe</script>"
+    page = get(c, "/gmail?q=in%3Ainbox&page_token=next-page")
+    assert page.status_code == 200 and b"&lt;img src=x&gt;" in page.data and b"<img src=x>" not in page.data
+    source.search_messages.assert_called_with("in:inbox", limit=25, page_token="next-page")
 
 
 def test_google_route_uses_pkce_and_canonical_origin(app, cfg):

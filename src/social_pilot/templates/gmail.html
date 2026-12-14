@@ -1,0 +1,68 @@
+{% extends 'base.html' %}
+{% block title %}Gmail API | Social Pilot{% endblock %}
+{% block content %}
+<section class="hero" aria-labelledby="gmail-title">
+ <div>
+  <p class="eyebrow">GOOGLE GMAIL API</p>
+  <h1 id="gmail-title">{{ t('Gmail workspace', 'مساحة Gmail') }}</h1>
+  <p class="lead">{{ t('Search and inspect your mailbox through Google OAuth and the official Gmail API. This screen never asks for your Google password.', 'ابحث في بريدك واعرض الرسائل عبر OAuth الرسمي من Google وGmail API. لا تطلب هذه الصفحة كلمة مرور Google.') }}</p>
+ </div>
+ <span class="pill" dir="ltr">{{ status.email }}</span>
+</section>
+{% if error %}
+ <p class="notice" role="alert">{% if error == 'gmail_not_connected' %}{{ t('Gmail is not connected. Sign in again to authorize access.', 'Gmail غير مربوط. سجّل الدخول مجدداً للسماح بالوصول.') }}{% else %}{{ t('Gmail request failed:', 'تعذر طلب Gmail:') }} <bdi>{{ error }}</bdi>{% endif %}</p>
+ {% if error == 'gmail_not_connected' %}<form method="post" action="{{ url_for('connect') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="primary">{{ t('Reconnect Google account', 'أعد ربط حساب Google') }}</button></form>{% endif %}
+{% else %}
+ <section class="workspace-grid block">
+  <div class="card">
+   <p class="eyebrow">{{ t('ACCOUNT', 'الحساب') }}</p>
+   <h2 dir="ltr">{{ status.email }}</h2>
+   <p>{{ t('Mailbox messages', 'رسائل البريد') }}: {{ status.messages_total }} · {{ t('Threads', 'المحادثات') }}: {{ status.threads_total }}</p>
+   <span class="pill">{{ t('Mailbox page is read-only', 'صفحة البريد للقراءة فقط') }}</span>
+  </div>
+  <div class="card">
+   <p class="eyebrow">{{ t('PERMISSIONS', 'الصلاحيات') }}</p>
+   <h2>{{ t('OAuth access', 'صلاحية OAuth') }}</h2>
+   <ul>{% for scope in scopes %}<li><code>{{ scope }}</code></li>{% endfor %}</ul>
+   <p class="small">{{ t('Tokens stay in your local Social Pilot data folder. Messages and attachments are not sent to an AI provider. If SOCIAL_PILOT_REPLY is enabled, the existing receipt feature also requests Gmail send permission.', 'تبقى الرموز في مجلد بيانات Social Pilot المحلي. لا تُرسل الرسائل أو المرفقات إلى مزود ذكاء اصطناعي. إذا فُعّل SOCIAL_PILOT_REPLY فميزة الإيصالات الحالية تطلب أيضاً صلاحية إرسال Gmail.') }}</p>
+  </div>
+ </section>
+ <section class="card block" id="search">
+  <p class="eyebrow">{{ t('MAILBOX SEARCH', 'البحث في البريد') }}</p>
+  <form method="get" action="{{ url_for('gmail_page') }}" class="gmail-search">
+   <label>{{ t('Gmail search query', 'استعلام بحث Gmail') }}
+    <input name="q" maxlength="300" value="{{ query }}" placeholder="in:inbox newer_than:30d" dir="ltr">
+   </label>
+   <button class="primary">{{ t('Search', 'بحث') }}</button>
+  </form>
+  {% if result %}
+   <p class="small">{{ t('Estimated results', 'النتائج التقريبية') }}: {{ result.result_size_estimate }}</p>
+   {% if result.messages %}<ul class="records">{% for item in result.messages %}<li>
+    <div><bdi>{{ item.subject or t('(no subject)', '(بلا موضوع)') }}</bdi><span class="pill">{{ item.labels|join(', ') }}</span></div>
+    <p><bdi>{{ item.from }}</bdi> · <bdi>{{ item.date }}</bdi></p>
+    <p class="small" dir="auto">{{ item.snippet }}</p>
+    <a href="{{ url_for('gmail_page',q=query,message=item.id) }}">{{ t('Inspect text-only details', 'عرض التفاصيل النصية') }}</a>
+    {% if item.attachments %}<p class="small">{{ t('Attachments (metadata only)', 'المرفقات (بيانات وصفية فقط)') }}:
+     {% for attachment in item.attachments %}<bdi>{{ attachment.filename or attachment.mime_type }}</bdi> ({{ attachment.size }} bytes){% if not loop.last %}, {% endif %}{% endfor %}
+    </p>{% endif %}
+   </li>{% endfor %}</ul>
+   {% else %}<p>{{ t('No messages found.', 'لم يتم العثور على رسائل.') }}</p>{% endif %}
+   {% if result.next_page_token %}<a class="secondary" href="{{ url_for('gmail_page',q=query,page_token=result.next_page_token) }}">{{ t('Next page', 'الصفحة التالية') }}</a>{% endif %}
+  {% endif %}
+ </section>
+ {% if message %}
+ <section class="card block">
+  <div class="section-top"><div><p class="eyebrow">{{ t('MESSAGE DETAILS', 'تفاصيل الرسالة') }}</p>
+   <h2 dir="auto">{{ message.subject or t('(no subject)', '(بلا موضوع)') }}</h2></div>
+   <a class="secondary" href="{{ url_for('gmail_page',q=query) }}">{{ t('Back to results', 'العودة للنتائج') }}</a></div>
+  <p><b>{{ t('From', 'من') }}:</b> <bdi>{{ message.from }}</bdi></p>
+  <p><b>{{ t('To', 'إلى') }}:</b> <bdi>{{ message.to }}</bdi></p>
+  <p><b>{{ t('Date', 'التاريخ') }}:</b> <bdi>{{ message.date }}</bdi></p>
+  <div class="message-body" dir="auto">{{ message.body_text }}</div>
+  {% if message.attachments %}<h3>{{ t('Attachments (not downloaded)', 'المرفقات (لم تُنزّل)') }}</h3>
+   <ul>{% for attachment in message.attachments %}<li><bdi>{{ attachment.filename or attachment.mime_type }}</bdi> · {{ attachment.size }} bytes</li>{% endfor %}</ul>
+  {% endif %}
+ </section>
+ {% endif %}
+{% endif %}
+{% endblock %}

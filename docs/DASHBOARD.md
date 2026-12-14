@@ -18,6 +18,10 @@ uv run social-pilot web
 
 ![English sign-in: the local landing page shows the Continue with Google button and one-owner notice.](screens/sign-in-en.png)
 
+### Gmail mailbox
+
+The **Gmail API** page searches the configured mailbox using the official Google API. It defaults to Inbox messages from the last 30 days; Gmail search operators are supported. It displays bounded headers, snippets, plain-text bodies and attachment metadata only; it does not render HTML email or download attachments. The matching owner account is checked before access, and the dashboard requests offline OAuth access so Google can refresh the local token. The page itself only reads; when `SOCIAL_PILOT_REPLY=1`, OAuth also includes `gmail.send` for the existing receipt feature. The local REST API offers `GET /api/v1/gmail/status`, `/labels`, `/messages?q=...&limit=...&page_token=...`, and `/messages/{id}`. All routes require the dashboard owner session and remain loopback-only.
+
 ## 2. Save settings, then press Start
 
 Open **Settings**. Pick a catalog niche or ask for a recommendation based on interests. The catalog or advisor supplies an audience unless you enter one. Set the content language and style. The separate **Public brand name** is used in the brand kit; use a name you want viewers to see if you later publish it. Personal name and birth date are optional and never sent to providers or put in the kit. Region and interests can be sent to the advisor only when you enable an external text provider and request a recommendation. A configured image provider receives the public-facing brand name and branding prompt. Defaults generate everything locally after authentication.

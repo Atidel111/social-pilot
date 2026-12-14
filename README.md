@@ -7,6 +7,7 @@ Social Pilot combines:
 - Gmail intake with strict JSON/CSV job manifests
 - A durable SQLite queue with explicit review states
 - A bilingual loopback-only Flask dashboard
+- Gmail mailbox search and text-only inspection through Google's official Gmail API
 - Browser publishing through the vendored Social Publish MCP engine
 - Mastodon video publishing through its documented REST API
 - Bluesky video posts through official AT Protocol XRPC endpoints
@@ -36,6 +37,7 @@ All API routes are local and require the dashboard owner session:
 - `GET /api/v1/jobs`
 - `GET /api/v1/platforms`
 - `GET /api/v1/accounts`
+- `GET /api/v1/gmail/status`, `/labels`, `/messages`, `/messages/{id}`
 - `POST /api/v1/validate`
 - `POST /api/v1/jobs/{id}/dismiss`
 

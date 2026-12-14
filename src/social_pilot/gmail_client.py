@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import base64
+import binascii
+import html
 import os
 import re
 from email.message import EmailMessage
@@ -25,6 +27,9 @@ MAX_BYTES = 20 * 1024 * 1024
 MAX_MANIFEST_BYTES = 64 * 1024
 COMMAND = re.compile(r"\[pilot\](?:\s|$)", re.IGNORECASE)
 QUERY = 'in:sent subject:pilot has:attachment'
+MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]{1,200}")
+MAX_MESSAGE_TEXT = 6000
+MAX_ATTACHMENTS_PER_MESSAGE = 20
 
 
 def scopes(cfg: Settings) -> list[str]:
@@ -75,9 +80,10 @@ class GmailSource:
         self.reply = cfg.reply
         self.live_after_ms = cfg.live_after_ms
         try:
-            profile = self.api.users().getProfile(userId="me").execute()
+            profile = self.api.users().getProfile(userId="me").execute(num_retries=2)
             if profile["emailAddress"].lower() != self.owner:
                 raise ValueError("Connected Gmail account does not match SOCIAL_PILOT_GMAIL_ACCOUNT")
+            self._profile = profile
         except BaseException:
             self.api.close()
             raise
@@ -103,6 +109,114 @@ class GmailSource:
             if token in seen_tokens:
                 raise RuntimeError("Unexpected repeated Gmail page token")
             seen_tokens.add(token)
+
+    def profile(self) -> dict:
+        profile = self._profile
+        return {
+            "email": self.owner,
+            "messages_total": int(profile.get("messagesTotal", 0)),
+            "threads_total": int(profile.get("threadsTotal", 0)),
+        }
+
+    def labels(self) -> list[dict]:
+        data = self.api.users().labels().list(userId="me").execute(num_retries=2)
+        return [
+            {
+                "id": str(label.get("id", "")),
+                "name": str(label.get("name", ""))[:200],
+                "type": str(label.get("type", "")),
+                "messages_total": int(label.get("messagesTotal", 0)),
+                "threads_total": int(label.get("threadsTotal", 0)),
+            }
+            for label in data.get("labels", [])[:500]
+            if label.get("id") and label.get("name")
+        ]
+
+    def search_messages(self, query: str = "", *, limit: int = 20, page_token: str | None = None) -> dict:
+        query = query.strip()
+        if len(query) > 300 or any(ord(char) < 32 for char in query):
+            raise ValueError("Gmail search query must be at most 300 printable characters")
+        query = query or "in:inbox newer_than:30d"
+        if not 1 <= limit <= 50:
+            raise ValueError("Gmail page size must be from 1 to 50")
+        if page_token is not None and (len(page_token) > 2000 or any(ord(c) < 32 for c in page_token)):
+            raise ValueError("Invalid Gmail page token")
+        request = self.api.users().messages().list(
+            userId="me",
+            q=query,
+            maxResults=limit,
+            pageToken=page_token,
+            includeSpamTrash=False,
+        )
+        data = request.execute(num_retries=2)
+        messages = data.get("messages", [])
+        return {
+            "messages": [self.message_summary(item["id"]) for item in messages if item.get("id")],
+            "next_page_token": data.get("nextPageToken"),
+            "result_size_estimate": int(data.get("resultSizeEstimate", len(messages))),
+        }
+
+    def message_summary(self, message_id: str) -> dict:
+        if not MESSAGE_ID.fullmatch(message_id):
+            raise ValueError("Invalid Gmail message ID")
+        message = self.api.users().messages().get(
+            userId="me", id=message_id, format="full",
+        ).execute(num_retries=2)
+        payload = message.get("payload", {})
+        headers = payload.get("headers", [])
+
+        def header(name: str) -> str:
+            return next((str(item.get("value", ""))[:1000] for item in headers
+                         if str(item.get("name", "")).casefold() == name.casefold()), "")
+
+        attachments = []
+        text_parts = []
+        text_size = 0
+        stack = [payload]
+        while stack:
+            part = stack.pop()
+            mime_type = str(part.get("mimeType", "")).casefold()
+            if mime_type.startswith("multipart/"):
+                stack.extend(reversed(part.get("parts", [])))
+                continue
+            if mime_type == "message/rfc822":
+                continue
+            filename = str(part.get("filename", ""))[:255]
+            body = part.get("body", {})
+            if filename or body.get("attachmentId"):
+                if len(attachments) < MAX_ATTACHMENTS_PER_MESSAGE:
+                    attachments.append({
+                        "filename": filename,
+                        "mime_type": mime_type[:100],
+                        "size": max(0, min(int(body.get("size", 0)), MAX_BYTES)),
+                    })
+                continue
+            encoded = body.get("data")
+            if mime_type != "text/plain" or not isinstance(encoded, str) or not encoded or text_size >= MAX_MESSAGE_TEXT:
+                continue
+            try:
+                encoded_limit = 4 * ((MAX_MESSAGE_TEXT - text_size + 2) // 3)
+                encoded = encoded[:encoded_limit]
+                decoded = base64.b64decode(encoded + "=" * (-len(encoded) % 4), altchars=b"-_", validate=True)
+                decoded = decoded[:MAX_MESSAGE_TEXT - text_size]
+            except (ValueError, binascii.Error, UnicodeError):
+                continue
+            text_parts.append(decoded.decode("utf-8", errors="replace"))
+            text_size += len(decoded)
+        text_body = "\n".join(text_parts)[:MAX_MESSAGE_TEXT]
+        return {
+            "id": str(message.get("id", message_id)),
+            "thread_id": str(message.get("threadId", "")),
+            "subject": header("subject"),
+            "from": header("from"),
+            "to": header("to"),
+            "date": header("date"),
+            "internal_date": str(message.get("internalDate", "")),
+            "snippet": html.unescape(str(message.get("snippet", "")))[:1000],
+            "labels": [str(label)[:200] for label in message.get("labelIds", [])[:100]],
+            "body_text": text_body,
+            "attachments": attachments,
+        }
 
     def attachments(self, message_id: str) -> list[Attachment] | None:
         messages = self.api.users().messages()

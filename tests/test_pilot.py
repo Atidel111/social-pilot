@@ -257,6 +257,69 @@ def test_gmail_paginated_discovery_and_attachment_decode():
         source.attachments("a")
 
 
+def test_gmail_search_returns_bounded_plain_text_and_attachment_metadata():
+    import base64
+
+    source, messages = fake_gmail()
+    messages.list().execute.return_value = {"messages": [{"id": "message_1"}], "nextPageToken": "next"}
+    plain = base64.urlsafe_b64encode(b"Hello <script>not HTML</script>").decode().rstrip("=")
+    rich = base64.urlsafe_b64encode(b"<b>ignored</b>").decode().rstrip("=")
+    messages.get().execute.return_value = {
+        "id": "message_1",
+        "payload": {
+            "mimeType": "multipart/alternative",
+            "headers": [{"name": "Subject", "value": "A message"}],
+            "parts": [
+                {"mimeType": "text/plain", "body": {"data": plain}},
+                {"mimeType": "text/html", "body": {"data": rich}},
+                {"mimeType": "application/pdf", "filename": "report.pdf",
+                 "body": {"attachmentId": "private-data", "size": 42}},
+            ],
+        },
+    }
+
+    result = source.search_messages("in:inbox", limit=3, page_token="previous")
+
+    assert result["messages"][0]["body_text"] == "Hello <script>not HTML</script>"
+    assert result["messages"][0]["attachments"] == [
+        {"filename": "report.pdf", "mime_type": "application/pdf", "size": 42},
+    ]
+    assert result["next_page_token"] == "next"
+    assert messages.list.call_args.kwargs["pageToken"] == "previous"
+    messages.attachments.assert_not_called()
+
+
+@pytest.mark.parametrize(("query", "limit", "token"), [
+    ("x" * 301, 20, None), ("hello\nworld", 20, None), ("hello", 0, None), ("hello", 51, None),
+    ("hello", 20, "bad\npage"),
+])
+def test_gmail_search_rejects_unsafe_limits(query, limit, token):
+    source, messages = fake_gmail()
+    with pytest.raises(ValueError):
+        source.search_messages(query, limit=limit, page_token=token)
+    messages.list.assert_not_called()
+
+
+def test_gmail_message_rejects_invalid_id_before_api_call():
+    source, messages = fake_gmail()
+    with pytest.raises(ValueError, match="Invalid Gmail message ID"):
+        source.message_summary("../other-user")
+    messages.get.assert_not_called()
+
+
+def test_gmail_message_text_is_bounded_before_decoding():
+    import base64
+
+    source, messages = fake_gmail()
+    body = base64.urlsafe_b64encode(b"x" * 100_000).decode()
+    messages.get().execute.return_value = {
+        "id": "message_1",
+        "payload": {"mimeType": "text/plain", "body": {"data": body}},
+    }
+
+    assert len(source.message_summary("message_1")["body_text"]) == 6000
+
+
 def test_gmail_recipient_and_scopes(tmp_path):
     import base64
     import email

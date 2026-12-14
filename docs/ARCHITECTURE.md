@@ -61,7 +61,7 @@ The selected repo is [googleapis/google-api-python-client](https://github.com/go
 
 ## Limits
 
-One Gmail account and a local CLI worker. No web dashboard, inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
+One Gmail account and a local CLI worker. No inbound webhook, large-file link intake, account onboarding, or credential recovery. Live intake requires a cutover timestamp. Gmail messages at or before it are ignored; start in validation mode and send new commands for live publishing. Local disk retention is operator-managed. Browser drivers depend on the social UIs and authenticated sessions; mock tests don't establish current live behavior or platform permission to publish. Confirm platform terms before enabling a live job.
 
 ## Channel artwork (0.4)
 
@@ -116,6 +116,13 @@ server is not a multi-user service. A session holds no Gmail or YouTube token.
 Both clients read the locally stored Gmail authorization; the dashboard uses a
 Web application OAuth client with an exact callback and the CLI uses a desktop
 client. The data directory is pinned to the dashboard owner once initialized.
+
+The Gmail page and `/api/v1/gmail/*` routes use the official Google API client.
+OAuth requests offline access and account selection while retaining the existing
+Gmail scopes. Mailbox search is bounded and paginated; message summaries expose
+only bounded headers, a snippet, plain text, and attachment metadata. They never
+render HTML or download attachments. These dashboard features are read-only;
+optional receipt sending remains the only feature that can request `gmail.send`.
 
 The worker has its own lock so it can poll and publish while setup runs. A setup
 lock shared with the CLI prevents overlapping auth, setup and YouTube writes. A

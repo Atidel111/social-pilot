@@ -13,7 +13,8 @@
   <a class="wordmark" href="{{ url_for('home') }}"><span class="logo" aria-hidden="true">S</span><b>Social Pilot</b></a>
   <nav aria-label="{{ t('Main navigation', 'القائمة الرئيسية') }}">
   {% if signed_in %}
-    <a href="{{ url_for('dashboard') }}" {% if page != 'settings' %}aria-current="page"{% endif %}>{{ t('Dashboard', 'لوحة التحكم') }}</a>
+    <a href="{{ url_for('dashboard') }}" {% if page not in ('settings', 'gmail') %}aria-current="page"{% endif %}>{{ t('Dashboard', 'لوحة التحكم') }}</a>
+    <a href="{{ url_for('gmail_page') }}" {% if page == 'gmail' %}aria-current="page"{% endif %}>Gmail API</a>
     <a href="{{ url_for('settings') }}" {% if page == 'settings' %}aria-current="page"{% endif %}>{{ t('Settings', 'الإعدادات') }}</a>
   {% endif %}
   <form method="post" action="{{ url_for('locale') }}">
