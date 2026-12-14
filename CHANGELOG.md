@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- Added bounded page-state intelligence for login, processing, error and verification states.
+- Added adaptive polling, ranked visible-control button discovery and safe wait policies.
+- Added optional LLM-assisted analysis that falls back deterministically and never executes page actions or overrides write-safety rules.
+
 ## 0.9.0
 
 - Added Bluesky video publishing over official AT Protocol XRPC APIs, with app-password authentication, pinned DID verification and server-side video-processing confirmation.

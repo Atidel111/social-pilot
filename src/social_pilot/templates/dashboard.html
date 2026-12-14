@@ -116,6 +116,14 @@
   </details>
  {% endfor %}</div>
 </section>
+<section class="card block" id="intelligence">
+ <div class="section-top"><div><p class="eyebrow">05 / {{ t('OPERATING INTELLIGENCE', 'الذكاء التشغيلي') }}</p><h2>{{ t('Page and wait analysis', 'تحليل الصفحات والانتظار') }}</h2></div></div>
+ <p>{{ t('The worker uses bounded snapshots and enabled visible controls to classify login, progress, error and verification states. Analysis never submits credentials or bypasses platform checks.', 'يستخدم العامل لقطات محدودة والتحكمات المرئية المصنّعة لتصنيف تسجيل الدخول والتقدم والأخطاء والتحقق. التحليل لا يرسل أسراراً أو يتجاوز فحوص المنصات.') }}</p>
+ {% if intelligence %}<ul class="records">{% for event in intelligence %}<li>
+  <div><b>{{ states.get(event.state, event.state) }}</b><span class="pill">{{ '%.0f'|format(event.confidence * 100) }}%</span></div>
+  <p class="small"><bdi>{{ event.source }}</bdi>{% if event.created %} · {{ event.created }} UTC{% endif %}</p>
+ </li>{% endfor %}</ul>{% else %}<p>{{ t('No page analyses recorded yet.', 'لا توجد تحليلات مسجلة بعد.') }}</p>{% endif %}
+</section>
 <section id="queue" class="block">
  <div class="section-top"><div><p class="eyebrow">05 / {{ t('PUBLISHING STATUS', 'حالة النشر') }}</p><h2>{{ t('Queue and reports', 'الطابور والتقارير') }}</h2></div><a class="secondary" href="{{ url_for('dashboard',_anchor='queue') }}">{{ t('Refresh', 'تحديث') }}</a></div>
  <p>{{ t('This dashboard reads local worker records. Run social-pilot run separately to poll Gmail and process the queue.', 'تعرض اللوحة سجلات التشغيل المحلية. شغّل social-pilot run في نافذة منفصلة لفحص Gmail ومعالجة الطابور.') }}</p>

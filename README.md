@@ -10,6 +10,7 @@ Social Pilot combines:
 - Browser publishing through the vendored Social Publish MCP engine
 - Mastodon video publishing through its documented REST API
 - Bluesky video posts through official AT Protocol XRPC endpoints
+- Bounded adaptive waits, visible-control discovery and page-state failure analysis
 - Local REST API endpoints for status, jobs, platform configuration and validation
 - Brand, niche, SEO and YouTube channel setup workflows
 

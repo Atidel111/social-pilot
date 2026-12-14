@@ -321,6 +321,25 @@ def test_dashboard_rejects_malformed_account_targets(app):
     assert get(client, "/api/v1/accounts").get_json()["accounts"] == []
 
 
+def test_intelligence_api_records_bounded_analysis(app):
+    client = app.test_client()
+    sign_in(client)
+    response = client.post(
+        "/api/v1/intelligence/analyze",
+        json={"body": "Upload processing; please wait", "title": "Studio",
+              "url": "https://example.test/upload", "controls": [{"text": "Publish", "disabled": False}]},
+        base_url=BASE,
+    )
+    assert response.status_code == 200
+    analysis = response.get_json()
+    assert analysis["state"] == "processing"
+    assert analysis["source"] == "heuristic"
+
+    history = get(client, "/api/v1/intelligence/history")
+    assert history.status_code == 200
+    assert history.get_json()["events"][0]["state"] == "processing"
+
+
 def test_owner_cannot_be_changed_in_place(cfg):
     web.create_app(cfg)
     with pytest.raises(ValueError, match="different dashboard owner"):

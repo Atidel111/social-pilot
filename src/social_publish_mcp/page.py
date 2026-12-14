@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Protocol
@@ -195,6 +196,103 @@ class Page:
 
     async def text(self, sel: str = "document.body") -> str:
         return await self.eval(f"(e => e ? e.innerText : '')({_sel(sel)})") or ""
+
+    async def snapshot(self, limit: int = 100) -> dict[str, Any]:
+        """Bounded, visible-page snapshot for diagnostics and intelligent button discovery."""
+        limit = max(10, min(limit, 300))
+        js = r"""(() => {
+          const visible = el => !!el && el.isConnected && el.getClientRects().length &&
+            getComputedStyle(el).visibility !== 'hidden';
+          const norm = s => (s || '').replace(/\u200b|\ufeff/g, '').replace(/\s+/g, ' ').trim();
+          const controlSelector = 'button,a,input,select,textarea,[role=button],[role=tab],[role=menuitem]';
+          const controls = [...document.querySelectorAll(controlSelector)]
+            .filter(visible).slice(0, LIMIT);
+          return {
+            url: location.href,
+            title: document.title,
+            readyState: document.readyState,
+            body: norm(document.body && document.body.innerText).slice(0, 12000),
+            controls: controls.slice(0, LIMIT).map((el, index) => {
+              const tag = el.tagName.toLowerCase();
+              const disabled = !!el.disabled || el.getAttribute('aria-disabled') === 'true';
+              return {
+                index,
+                tag,
+                type: el.getAttribute('type') || '',
+                role: el.getAttribute('role') || '',
+                text: norm(el.innerText || el.textContent),
+                aria: norm(el.getAttribute('aria-label')),
+                name: norm(el.name || el.getAttribute('name')),
+                placeholder: norm(el.placeholder),
+                value: tag === 'input' && el.type !== 'password' ? norm(el.value).slice(0, 300) : '',
+                disabled,
+              };
+            })
+          };
+        })()""".replace("LIMIT", str(limit))
+        data = await self.eval(js)
+        return data if isinstance(data, dict) else {"url": "", "title": "", "readyState": "", "body": "", "controls": []}
+
+    async def wait_adaptive(self, expression: str, *, timeout: float = 30, what: str = "") -> Any:
+        """Start quickly, back off to a bounded polling interval, and retain the last page errors."""
+        deadline = time.monotonic() + timeout
+        interval = 0.12
+        last_error = ""
+        while True:
+            try:
+                value = await self.eval(expression)
+                if value:
+                    return value
+            except PageError as exc:
+                last_error = str(exc)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            await asyncio.sleep(min(interval, remaining))
+            interval = min(interval * 1.35, 1.5)
+        raise PageError(f"timeout after {timeout:.0f}s waiting for {what or expression}" +
+                        (f" ({last_error})" if last_error else ""))
+
+    async def click_best(self, labels: list[str], *, forbidden: list[str] | None = None,
+                         timeout: float = 15) -> dict[str, Any] | None:
+        """Find and click the highest-ranked visible, enabled control matching human labels."""
+        labels = [re.sub(r"\s+", " ", label).strip().casefold() for label in labels if label.strip()]
+        forbidden = [re.sub(r"\s+", " ", label).strip().casefold() for label in (forbidden or []) if label.strip()]
+        if not labels:
+            return None
+        js = r"""(async () => {
+          const labels = JSON_LABELS;
+          const forbidden = JSON_FORBIDDEN;
+          const norm = s => (s || '').replace(/\u200b|\ufeff/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+          const visible = el => !!el && el.isConnected && el.getClientRects().length &&
+            getComputedStyle(el).visibility !== 'hidden';
+          let best = null;
+          for (const el of document.querySelectorAll('button,a,[role=button],[role=tab],[role=menuitem]')) {
+            if (!visible(el) || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+            const text = norm(el.innerText || el.textContent);
+            const aria = norm(el.getAttribute('aria-label'));
+            const haystack = text + ' ' + aria;
+            if (forbidden.some(word => haystack.includes(word))) continue;
+            let score = -1;
+            for (const label of labels) {
+              if (!label) continue;
+              if (text === label || aria === label) score = Math.max(score, 100);
+              else if (text.includes(label) || aria.includes(label)) score = Math.max(score, 75);
+              else if (label.includes(text) || label.includes(aria)) score = Math.max(score, 45);
+            }
+            if (score >= 0 && (!best || score > best.score)) best = {el, score, text, aria};
+          }
+          if (!best) return null;
+          best.el.scrollIntoView({block: 'center', inline: 'center'});
+          await new Promise(resolve => setTimeout(resolve, 120));
+          best.el.click();
+          return {score: best.score, text: best.text, aria: best.aria};
+        })()""".replace("JSON_LABELS", json.dumps(labels)).replace("JSON_FORBIDDEN", json.dumps(forbidden))
+        try:
+            result = await self.wait_adaptive(js, timeout=timeout, what="matching enabled button")
+        except PageError:
+            return None
+        return result if isinstance(result, dict) else None
 
     # ------------------------------------------------------------
     async def _helpers(self) -> None:

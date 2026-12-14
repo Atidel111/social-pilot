@@ -25,6 +25,7 @@ from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
 from .gmail_client import requested_scopes, save_authorization
+from .intelligence import analyze_page
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
@@ -230,7 +231,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
             session.pop("shown_preview", None)
         return render_template("dashboard.html", owner=cfg.owner, run=run, steps=checklist(q), platforms=STEPS,
                                status=q.status(job_labels=True), choices=choices, proposal=load_niche(q), yt=yt,
-                               accounts=q.list_accounts(),
+                               accounts=q.list_accounts(), intelligence=q.intelligence_history(12),
                                preview=saved_preview, yt_enabled=cfg.youtube_setup,
                                downloads={key for key, (path, _) in FILES.items() if (cfg.home / path).is_file()
                                           and (run.get("state") == "ready" or not run)})
@@ -488,6 +489,26 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.get("/api/v1/accounts")
     def api_accounts():
         return jsonify({"accounts": q.list_accounts()})
+
+    @app.post("/api/v1/intelligence/analyze")
+    def api_intelligence_analyze():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON page snapshot required"}), 400
+        snapshot = {
+            "url": str(body.get("url", ""))[:500],
+            "title": str(body.get("title", ""))[:300],
+            "readyState": str(body.get("readyState", ""))[:100],
+            "body": str(body.get("body", ""))[:12000],
+            "controls": body.get("controls", [])[:100] if isinstance(body.get("controls", []), list) else [],
+        }
+        analysis = analyze_page(snapshot, cfg)
+        q.record_intelligence("api_snapshot", analysis)
+        return jsonify(analysis)
+
+    @app.get("/api/v1/intelligence/history")
+    def api_intelligence_history():
+        return jsonify({"events": q.intelligence_history(20)})
 
     @app.get("/downloads/<item>")
     def download(item: str):

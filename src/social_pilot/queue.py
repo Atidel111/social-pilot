@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS accounts (
     account_id TEXT PRIMARY KEY, platform TEXT NOT NULL, label TEXT NOT NULL, target TEXT NOT NULL,
     created TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(platform, target)
 );
+CREATE TABLE IF NOT EXISTS intelligence_events (
+    id INTEGER PRIMARY KEY,
+    source TEXT NOT NULL,
+    state TEXT NOT NULL,
+    confidence REAL NOT NULL,
+    detail TEXT NOT NULL,
+    created TEXT DEFAULT CURRENT_TIMESTAMP
+);
 """
 
 
@@ -86,6 +94,31 @@ class Queue:
             return bool(db.execute(
                 "SELECT 1 FROM accounts WHERE platform=? AND target=?", (platform, target)
             ).fetchone())
+
+    def record_intelligence(self, source: str, analysis: dict) -> None:
+        detail = json.dumps(analysis, ensure_ascii=False)
+        with self.connect() as db:
+            db.execute(
+                "INSERT INTO intelligence_events(source,state,confidence,detail) VALUES(?,?,?,?)",
+                (source[:100], str(analysis.get("state", "unknown"))[:100],
+                 float(analysis.get("confidence", 0)), detail[:10000]),
+            )
+
+    def intelligence_history(self, limit: int = 20) -> list[dict]:
+        with self.connect() as db:
+            rows = db.execute(
+                "SELECT id,source,state,confidence,detail,created FROM intelligence_events "
+                "ORDER BY id DESC LIMIT ?", (max(0, min(limit, 100)),)
+            ).fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["analysis"] = json.loads(item.pop("detail"))
+            except ValueError:
+                item["analysis"] = {}
+            result.append(item)
+        return result
 
     def record(self, key: str, state: str, detail: str = "", *, jobs: list[dict] | None = None,
                live: bool = False, targets: dict[str, str] | None = None) -> bool:
