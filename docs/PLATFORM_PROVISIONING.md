@@ -222,3 +222,35 @@ review, country and owner identity/tax/payment dependent — never promised.
 Gmail code fetching works only where the platform emails codes from official sender domains; Telegram (phone/app) and Mastodon (instance) codes are read by the owner. Discord invite URLs, Spotify show URLs and Google Business Maps URLs are recorded manually because they contain platform IDs, not handles.
 
 Dashboard improvements: search/filter by text, group and status; status summary with upcoming retry times; bulk-start runs for all enabled platforms (each run still pauses at its own checkpoints); secret-free JSON export/import of provisioning state. CLI: `provision platforms [--check]`, `provision summary`, `provision export`, `provision import <file>`, `provision bulk-start`. API: `GET /api/v1/provisioning/export`, `POST /api/v1/provisioning/import`, `POST /api/v1/provisioning/bulk-start`.
+
+## Encrypted owner vault (phone, address, passwords, card metadata)
+
+Set `SOCIAL_PILOT_VAULT_PASSPHRASE` (12+ characters) in the environment; it is
+never stored, logged or exported. The vault profile — phone (E.164), full
+address, password choice, and payment metadata — is encrypted at rest with
+AES-256-GCM (key via PBKDF2-HMAC-SHA256, 600k iterations); SQLite holds
+ciphertext only and export/import never include vault data.
+
+Password choice: `generate` creates a unique strong password per platform
+(user-chosen length 12-64 and symbol policy; regeneration invalidates the old
+one), or `user` stores your own password encrypted only. Auto-fill (extension
+driver) fills password/phone/address **only on the platform's official signup
+domain and only after explicit operator confirm** for that fill; values are
+transient and never audited/logged. The manual driver uses copy-on-confirm
+with auto-hide. CAPTCHA, SMS codes and identity checks remain human
+checkpoints. Reveal/fill are rate-limited; the dashboard shows masked status
+only; lock clears the in-memory key; a wrong passphrase fails closed.
+
+**Bank card:** the full card number (PAN) and CVV are **never stored or
+filled anywhere** (PCI/security). The vault keeps only brand, last 4 digits,
+expiry month/year and cardholder name, so you can recognize which card to use.
+PAN/CVV-like input is rejected in the dashboard, API, CLI and import. At a
+payment checkpoint you type the full card directly on the platform/payment
+provider page.
+
+Dashboard: Provisioning → Encrypted owner vault. API: `GET|PUT /api/v1/vault`,
+`POST /api/v1/vault/{unlock,lock,reveal,regenerate,fill,payment-checkpoint}`
+(reveal/regenerate/fill require `{"confirm": true}`). CLI:
+`provision vault-status|vault-set <file>|vault-unlock|vault-lock|vault-reveal
+<platform> --confirm|vault-regenerate <platform> --confirm|vault-fill
+<platform> --confirm [--driver extension]`.

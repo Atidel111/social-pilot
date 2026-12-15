@@ -100,3 +100,5 @@ latest run, its steps and current checkpoint. The `code` endpoint requires
 `{"confirm": true}` and returns a recent Gmail verification code from the
 platform's official sender domains once; it is never stored or logged. `GET /api/v1/provisioning` also returns group membership, a status summary with upcoming retries, and registry completeness problems. Export/import move secret-free provisioning state (secrets in an import are rejected); bulk-start starts/resumes runs for all enabled platforms, each still pausing at owner checkpoints. See
 [Platform provisioning](PLATFORM_PROVISIONING.md).
+
+Vault API: `GET|PUT /api/v1/vault`, `POST /api/v1/vault/{unlock,lock,reveal,regenerate,fill,payment-checkpoint}`; reveal/regenerate/fill require `{"confirm": true}`; PAN/CVV input is rejected; card metadata is brand/last4/expiry only.
