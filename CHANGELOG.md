@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added encrypted owner vault for provisioning: phone (E.164), full address, per-platform generated strong passwords (length/symbol policy) or user-chosen password, and bank-card metadata only (brand/last4/expiry/cardholder — full card number and CVV are never stored or filled and PAN/CVV-like input is rejected). AES-256-GCM at rest, key from `SOCIAL_PILOT_VAULT_PASSPHRASE`; auto-fill only on official signup domains after explicit confirm; dashboard/API/CLI setup, status, unlock/lock, reveal, regenerate and fill.
+
+## Unreleased
+
 - Expanded provisioning from 9 to 28 platforms: Rumble, Dailymotion, Vimeo, Twitch,
   Kick, LinkedIn Page, Reddit, Snapchat, Telegram Channel, Discord Server, Tumblr,
   Medium, Substack, SoundCloud, Spotify for Podcasters, Patreon, Ko-fi, Linktree and

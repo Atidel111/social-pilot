@@ -107,3 +107,5 @@ API keys and dates of birth are never stored in settings or SQLite; AI keys stay
 in environment variables and settings keep only the variable name. See
 [Platform provisioning](docs/PLATFORM_PROVISIONING.md) and the
 [Arabic guide](docs/PLATFORM_PROVISIONING.ar.md).
+
+Encrypted owner vault: phone, full address, per-platform generated (or user-chosen) passwords and card metadata (brand/last4/expiry only — never the full card number or CVV), auto-filled only on official signup domains after explicit confirm. See `docs/PLATFORM_PROVISIONING.md`.
