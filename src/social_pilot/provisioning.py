@@ -418,7 +418,10 @@ for _platform, _cap in CAPABILITIES.items():
     _cap.setdefault("monetization", _MONETIZATION.get(_platform, ""))
     _cap["group"] = platform_group(_platform)
 
-_SECRET_KEY = re.compile(r"password|passwd|secret|token|api[_-]?key|private|credential|birth|dob", re.I)
+_SECRET_KEY = re.compile(
+    r"password|passwd|secret|token|api[_-]?key|private|credential|birth|dob|"
+    r"card[_-]?number|cvv|cvc|security[_-]?code|vault", re.I)
+_PAN_LIKE = re.compile(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)")
 _EMAIL = re.compile(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+")
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{2,80}")
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -453,6 +456,12 @@ def _reject_secrets(value: object, path: str = "settings") -> None:
     elif isinstance(value, list):
         for item in value:
             _reject_secrets(item, path)
+    elif isinstance(value, str):
+        digits = re.sub(r"\D", "", value)
+        if _PAN_LIKE.search(value) and 13 <= len(digits) <= 19:
+            raise ProvisioningError(
+                f"{path}: full card numbers are never stored or imported; "
+                "keep only brand + last 4 digits in the encrypted vault")
 
 
 def _sanitize_detail(value: object) -> object:

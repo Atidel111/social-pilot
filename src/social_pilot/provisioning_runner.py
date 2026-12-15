@@ -163,10 +163,10 @@ PLATFORM_CHECKPOINTS: dict[str, tuple[str, ...]] = {
     "google_business": ("confirm", "phone", "identity"),
 }
 CHECKPOINT_TEXT = {
-    "password": ("Enter a strong password yourself in the browser (never in Social Pilot), "
-                 "save it in your password manager, then confirm here.",
-                 "أدخل كلمة مرور قوية بنفسك في المتصفح (لا تدخلها في Social Pilot أبدًا)، "
-                 "واحفظها في مدير كلمات المرور، ثم أكّد هنا."),
+    "password": ("Confirm vault auto-fill for this platform (unique strong password, official "
+                 "domain only), or type a password yourself in the browser, then confirm here.",
+                 "أكّد الملء التلقائي من الخزنة لهذه المنصة (كلمة مرور قوية فريدة، النطاق الرسمي "
+                 "فقط)، أو اكتب كلمة مرور بنفسك في المتصفح، ثم أكّد هنا."),
     "captcha": ("Complete the CAPTCHA / human check yourself in the browser, then confirm here.",
                 "أكمل CAPTCHA / فحص الإنسان بنفسك في المتصفح، ثم أكّد هنا."),
     "email_code": ("Enter the emailed verification code on the platform page. Use "
@@ -177,11 +177,16 @@ CHECKPOINT_TEXT = {
                  "أدخل رمز تحقق SMS في صفحة المنصة، ثم أكّد هنا."),
     "dob": ("Enter your date of birth yourself on the platform page. Social Pilot never stores it.",
             "أدخل تاريخ ميلادك بنفسك في صفحة المنصة. لا تحفظه Social Pilot أبدًا."),
-    "phone": ("Complete phone verification yourself on the platform, then confirm here.",
-              "أكمل تحقق الهاتف بنفسك على المنصة، ثم أكّد هنا."),
+    "phone": ("Confirm vault auto-fill of your phone number on the official domain, then "
+              "complete phone verification (SMS code) yourself and confirm here.",
+              "أكّد ملء رقم هاتفك من الخزنة على النطاق الرسمي، ثم أكمل تحقق الهاتف "
+              "(رمز SMS) بنفسك وأكّد هنا."),
     "identity": ("Complete identity/tax/payment setup yourself on the platform when monetization "
-                 "requires it, then confirm here.",
-                 "أكمل إعداد الهوية والضرائب والدفع بنفسك على المنصة عند طلب الربح، ثم أكّد هنا."),
+                 "requires it. Enter the full card number and CVV only on the platform/payment "
+                 "page; Social Pilot stores only brand/last4/expiry metadata, then confirm here.",
+                 "أكمل إعداد الهوية والضرائب والدفع بنفسك على المنصة عند طلب الربح. أدخل رقم "
+                 "البطاقة الكامل وCVV في صفحة المنصة/الدفع فقط؛ تحفظ Social Pilot العلامة وآخر "
+                 "4 أرقام والانتهاء فقط، ثم أكّد هنا."),
     "existing_account": ("An account already exists for this Gmail/handle. Log in to it and record "
                          "its handle/URL here instead of creating a duplicate.",
                          "يوجد حساب أصلًا لهذا البريد/المعرّف. سجّل الدخول إليه وسجّل معرّفه/رابطه "
@@ -374,6 +379,41 @@ _PREFILL_JS = r"""
 """
 
 
+_SECRET_FILL_JS = r"""
+(fields) => {
+  const wanted = [
+    ['password', /password/i], ['phone', /phone|mobile|tel/i],
+    ['full_name', /full name|cardholder|name/i], ['street', /street|address line|address/i],
+    ['city', /city/i], ['region', /state|region|province/i],
+    ['postal_code', /postal|zip/i], ['country', /country/i],
+  ];
+  const filled = [];
+  for (const el of document.querySelectorAll('input')) {
+    const type = (el.type || '').toLowerCase();
+    if (['hidden','checkbox','radio','file','date'].includes(type)) continue;
+    const label = [el.name, el.id, el.placeholder, el.autocomplete,
+                   el.getAttribute('aria-label') || '', type].join(' ');
+    if (/captcha|otp|verification code|card number|cvv|cvc/i.test(label)) continue;
+    for (const [key, pattern] of wanted) {
+      const match = key === 'password' ? type === 'password'
+        : key === 'phone' ? (type === 'tel' || pattern.test(label))
+        : pattern.test(label);
+      if (fields[key] && match && !el.value) {
+        el.focus();
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, fields[key]);
+        el.dispatchEvent(new Event('input', {bubbles: true}));
+        el.dispatchEvent(new Event('change', {bubbles: true}));
+        filled.push(key);
+        break;
+      }
+    }
+  }
+  return filled;
+}
+"""
+
+
 class ExtensionDriver:
     """Drive the operator's Chrome via the Social Publish MCP extension bridge.
 
@@ -386,6 +426,44 @@ class ExtensionDriver:
 
     def __init__(self, *, wait_seconds: float = 20.0):
         self.wait_seconds = wait_seconds
+
+    def fill_secrets(self, platform: str, url: str, values: dict) -> dict:
+        """Fill vault values on the official signup domain after operator confirm.
+
+        Values are transient: they go straight into the page and are never
+        logged, audited or persisted. CAPTCHA/SMS/card fields are untouched.
+        """
+        from .vault import url_allowed_for_fill
+
+        if not url_allowed_for_fill(platform, url):
+            raise ProvisioningError(f"refusing to fill secrets on non-official URL for {platform}")
+        try:
+            return asyncio.run(self._fill(url, values))
+        except Exception as exc:
+            return {"outcome": "blocked", "blocker_code": "driver_unavailable",
+                    "instruction_en": "Chrome extension driver unavailable for auto-fill; "
+                                      f"use the manual copy flow. ({type(exc).__name__})",
+                    "instruction_ar": "سائق إضافة Chrome غير متاح للملء التلقائي؛ "
+                                      "استخدم النسخ اليدوي."}
+
+    async def _fill(self, url: str, values: dict) -> dict:
+        from social_publish_mcp.bridge import Bridge, ExtensionTransport
+        from social_publish_mcp.page import Page
+
+        bridge = Bridge()
+        await bridge.start()
+        try:
+            if not await bridge.wait_extension(self.wait_seconds):
+                return {"outcome": "blocked", "blocker_code": "driver_unavailable",
+                        "instruction_en": "Social Publish Chrome extension is not connected.",
+                        "instruction_ar": "إضافة Social Publish في Chrome غير متصلة."}
+            tab_id = await bridge.open_tab(url, active=True)
+            page = Page(ExtensionTransport(bridge, tab_id))
+            await page.goto(url)
+            filled = await page.eval(f"({_SECRET_FILL_JS})({json.dumps(values)})") or []
+            return {"outcome": "done", "detail": {"url": url, "filled": filled}}
+        finally:
+            await bridge.stop()
 
     def execute(self, step: dict, context: dict) -> dict:
         if step["kind"] == "checkpoint":

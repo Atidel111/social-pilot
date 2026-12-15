@@ -202,3 +202,5 @@ format, sender domains, a profile-URL template and runner checkpoints) and by
 tests that also require each platform in the EN/AR provisioning docs. The store
 adds a status/group/retry summary and secret-free export/import; the runner adds
 bulk start across enabled platforms without weakening per-run checkpoints.
+
+Owner vault (`vault.py`): AES-256-GCM encrypted phone/address/password-choice/card-metadata; key from `SOCIAL_PILOT_VAULT_PASSPHRASE` env only; ciphertext-only SQLite; official-domain + confirm-guarded auto-fill; PAN/CVV rejected everywhere.

@@ -39,6 +39,7 @@ from .provisioning_runner import (
 from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
+from .vault import OwnerVault
 from .vpn import VPNError, ensure_vpn
 from .worker import BrowserPublisher, UnifiedPublisher, drain, poll
 from .youtube_oauth import authorize as authorize_youtube
@@ -216,6 +217,22 @@ def main(argv: list[str] | None = None) -> int:
     code_cmd.add_argument("platform", choices=PLATFORMS)
     code_cmd.add_argument("--confirm", action="store_true",
                           help="Required: confirm you want the code fetched and shown once")
+
+    provision_subs.add_parser("vault-status", help="Encrypted owner vault status (masked)")
+    vault_set = provision_subs.add_parser(
+        "vault-set", help="Save phone/address/password-policy/card-metadata from JSON (encrypted; PAN/CVV rejected)")
+    vault_set.add_argument("path")
+    provision_subs.add_parser("vault-unlock", help="Verify SOCIAL_PILOT_VAULT_PASSPHRASE unlocks the vault")
+    provision_subs.add_parser("vault-lock", help="Lock the vault (clears in-memory key in the dashboard process)")
+    for name, help_text in (("vault-reveal", "Reveal a platform password once (confirm required)"),
+                            ("vault-regenerate", "Regenerate a platform password (confirm required)"),
+                            ("vault-fill", "Auto-fill vault values on the official domain (confirm required)")):
+        cmd = provision_subs.add_parser(name, help=help_text)
+        cmd.add_argument("platform", choices=PLATFORMS)
+        cmd.add_argument("--confirm", action="store_true", help="Required operator confirmation")
+        if name == "vault-fill":
+            cmd.add_argument("--driver", choices=["manual", "extension"], default="manual")
+            cmd.add_argument("--url", default="", help="Defaults to the official signup URL")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         if len(args.base_url) != len(args.model) or len(args.base_url) != len(args.api_key_env):
@@ -361,6 +378,41 @@ def main(argv: list[str] | None = None) -> int:
                     else:
                         print(json.dumps(runner.latest_run(args.platform),
                                          ensure_ascii=False, indent=2, default=str))
+
+                elif args.provision_command.startswith("vault-"):
+                    vault = OwnerVault(q)
+                    if args.provision_command == "vault-status":
+                        print(json.dumps(vault.status(), ensure_ascii=False, indent=2))
+                    elif args.provision_command == "vault-set":
+                        with open(args.path, encoding="utf-8") as source:
+                            result = vault.save_profile(json.load(source))
+                        print(json.dumps(result, ensure_ascii=False, indent=2))
+                    elif args.provision_command == "vault-unlock":
+                        print(json.dumps(vault.unlock(), ensure_ascii=False, indent=2))
+                    elif args.provision_command == "vault-lock":
+                        print(json.dumps(vault.lock(), ensure_ascii=False, indent=2))
+                    elif args.provision_command == "vault-reveal":
+                        if not args.confirm:
+                            parser.error("vault-reveal requires --confirm")
+                        print(json.dumps(vault.reveal(args.platform, confirm=True),
+                                         ensure_ascii=False, indent=2))
+                    elif args.provision_command == "vault-regenerate":
+                        if not args.confirm:
+                            parser.error("vault-regenerate requires --confirm")
+                        vault.password_for(args.platform, regenerate=True)
+                        print(json.dumps({"platform": args.platform, "regenerated": True}, indent=2))
+                    elif args.provision_command == "vault-fill":
+                        if not args.confirm:
+                            parser.error("vault-fill requires --confirm")
+                        url = args.url or CAPABILITIES[args.platform]["signup_url"]
+                        values = vault.fill_values(args.platform, url, confirm=True)
+                        if args.driver == "extension":
+                            from .provisioning_runner import ExtensionDriver
+                            result = ExtensionDriver().fill_secrets(args.platform, url, values)
+                        else:
+                            result = {"outcome": "manual_copy", "url": url, "values": values,
+                                      "auto_hide_seconds": 30}
+                        print(json.dumps(result, ensure_ascii=False, indent=2))
                 elif args.provision_command == "retry":
                     store.ensure_platforms(store.load_settings(cfg.owner))
                     result = store.retry(args.platform, force=args.force)
