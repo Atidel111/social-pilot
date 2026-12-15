@@ -38,6 +38,15 @@
    <label>{{ t('AI model', 'نموذج الذكاء الاصطناعي') }} <input name="ai_model" maxlength="100" value="{{ settings.ai.model }}" dir="ltr"></label>
    <label>{{ t('AI key env variable', 'متغير بيئة مفتاح الذكاء الاصطناعي') }} <input name="ai_secret_ref" value="{{ settings.ai.secret_ref }}" dir="ltr"></label>
    <label>{{ t('AI base URL', 'رابط قاعدة الذكاء الاصطناعي') }} <input name="ai_base_url" value="{{ settings.ai.base_url }}" dir="ltr"></label>
+   <label>{{ t('Automation goal preset', 'هدف الأتمتة') }}
+    <select name="automation_goal">{% for goal in ['video','community','monetization','all'] %}<option value="{{ goal }}" {% if settings.automation.goal == goal %}selected{% endif %}>{{ goal }}</option>{% endfor %}</select></label>
+   <label>{{ t('Automation driver', 'سائق الأتمتة') }}
+    <select name="automation_driver"><option value="manual" {% if settings.automation.driver == 'manual' %}selected{% endif %}>manual</option><option value="extension" {% if settings.automation.driver == 'extension' %}selected{% endif %}>extension (Chrome)</option></select></label>
+   <label><input type="checkbox" name="gmail_code_opt_in" value="1" {% if settings.automation.gmail_code_opt_in %}checked{% endif %}> {{ t('Opt in: auto-fetch + fill Gmail verification codes (official senders only, never stored)', 'اختياري: جلب وملء رموز تحقق Gmail تلقائيًا (مرسلون رسميون فقط، لا تُحفظ)') }}</label>
+   <label><input type="checkbox" name="autofill_owner_fields" value="1" {% if settings.automation.autofill_owner_fields %}checked{% endif %}> {{ t('Auto-fill vault password/phone on official domains during one-click runs', 'املأ كلمة مرور/هاتف الخزنة تلقائيًا على النطاقات الرسمية أثناء التشغيل بنقرة واحدة') }}</label>
+   <label>{{ t('Max retry attempts', 'أقصى محاولات إعادة') }} <input type="number" name="max_retry_attempts" min="1" max="20" value="{{ settings.automation.max_retry_attempts }}"></label>
+   <label>{{ t('Quiet hours start', 'بداية ساعات الهدوء') }} <input type="time" name="quiet_start" value="{{ settings.automation.quiet_start }}"></label>
+   <label>{{ t('Quiet hours end', 'نهاية ساعات الهدوء') }} <input type="time" name="quiet_end" value="{{ settings.automation.quiet_end }}"></label>
   </div>
   <fieldset><legend>{{ t('Short days', 'أيام المقاطع القصيرة') }}</legend>
    {% for day in ['mon','tue','wed','thu','fri','sat','sun'] %}<label><input type="checkbox" name="short_days" value="{{ day }}" {% if day in settings.schedule.short_days %}checked{% endif %}> {{ day }}</label>{% endfor %}
@@ -97,6 +106,61 @@
   <button class="primary">{{ t('Save encrypted vault profile', 'احفظ ملف الخزنة المشفر') }}</button>
  </form>
  <p class="small">{{ t('Reveal/fill via API or CLI only after explicit confirm; values auto-hide and are rate-limited. Fields above are blank on reload by design (masked status only).', 'الإظهار/الملء عبر API أو CLI بعد تأكيد صريح فقط؛ تُخفى القيم تلقائيًا ومحدودة المعدل. الحقول فارغة عند إعادة التحميل عمدًا (حالة مقنعة فقط).') }}</p>
+</section>
+
+
+<section class="card block" id="automation">
+ <h2>{{ t('One-click automation (Gmail + settings driven)', 'الأتمتة بنقرة واحدة (من Gmail والإعدادات)') }}</h2>
+ <p class="small">{{ t('Enter Gmail/brand/persona once above and the vault once below, choose a goal preset, then start: every enabled platform is advanced automatically through non-human steps, pausing only at owner checkpoints (CAPTCHA, SMS, date of birth, identity/tax/payment). Blocked platforms are skipped and retried after backoff outside quiet hours. No CAPTCHA solving, no duplicate accounts, no stored codes or card numbers.',
+ 'أدخل Gmail والعلامة والشخصية مرة واحدة أعلاه والخزنة مرة واحدة أدناه، اختر هدفًا ثم ابدأ: تتقدم كل منصة مفعلة تلقائيًا عبر الخطوات غير البشرية، وتتوقف فقط عند نقاط المالك (CAPTCHA وSMS وتاريخ الميلاد والهوية/الضرائب/الدفع). تُتخطى المنصات المحظورة وتُعاد بعد المهلة خارج ساعات الهدوء. لا حل CAPTCHA ولا حسابات مكررة ولا رموز أو أرقام بطاقات محفوظة.') }}</p>
+ <p><b>{{ automation_progress.percent_ready }}%</b> {{ t('ready', 'جاهز') }}
+    ({{ automation_progress.ready }}/{{ automation_progress.enabled }}) ·
+    {{ t('estimated remaining human actions', 'الإجراءات البشرية المتبقية تقديريًا') }}:
+    {{ automation_progress.estimated_human_actions }}</p>
+ <ul>
+  {% for item in automation_readiness['items'] %}
+  <li>{{ '✓' if item.ok else ('?' if item.ok is none else '✗') }} {{ t(item.detail_en, item.detail_ar) }}</li>
+  {% endfor %}
+ </ul>
+ {% if automation_progress.checkpoint_queue %}
+ <h3>{{ t('Next checkpoints', 'نقاط التحقق التالية') }}</h3>
+ <ol>
+  {% for item in automation_progress.checkpoint_queue %}
+  <li><b>{{ item.platform }}</b> — {{ item.checkpoint }}: {{ t(item.instruction_en, item.instruction_ar) }}
+   <form method="post" action="{{ url_for('provisioning_automation', action='resume') }}" style="display:inline">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="platform" value="{{ item.platform }}">
+    <input name="handle" placeholder="handle" dir="ltr">
+    <input name="profile_url" placeholder="https://…" dir="ltr">
+    <label><input type="checkbox" name="existing" value="1"> {{ t('existing', 'موجود') }}</label>
+    <button class="secondary">{{ t('Done — resume all', 'تم — استأنف الكل') }}</button>
+   </form></li>
+  {% endfor %}
+ </ol>
+ {% endif %}
+ <form method="post" action="{{ url_for('provisioning_wizard') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>{{ t('Goal preset', 'الهدف') }}
+   <select name="preset">{% for goal in ['video','community','monetization','all'] %}<option value="{{ goal }}" {% if settings.automation.goal == goal %}selected{% endif %}>{{ goal }}</option>{% endfor %}</select></label>
+  <label>{{ t('Driver', 'السائق') }}
+   <select name="driver"><option value="manual">manual</option><option value="extension">extension (Chrome)</option></select></label>
+  <label><input type="checkbox" name="gmail_code_opt_in" value="1" {% if settings.automation.gmail_code_opt_in %}checked{% endif %}> {{ t('Gmail code auto-fetch+fill (opt-in)', 'جلب وملء رمز Gmail تلقائيًا (اختياري)') }}</label>
+  <label><input type="checkbox" name="autofill_owner_fields" value="1" {% if settings.automation.autofill_owner_fields %}checked{% endif %}> {{ t('Vault auto-fill password/phone', 'ملء كلمة مرور/هاتف الخزنة تلقائيًا') }}</label>
+  <button class="primary">{{ t('One-click: apply preset and run all', 'بنقرة واحدة: طبّق الهدف وشغّل الكل') }}</button>
+ </form>
+ <form method="post" action="{{ url_for('provisioning_automation', action='start') }}" style="display:inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label><input type="checkbox" name="confirm_autofill" value="1"> {{ t('confirm vault auto-fill', 'أكّد ملء الخزنة') }}</label>
+  <button class="secondary">{{ t('Run all enabled', 'شغّل كل المفعلة') }}</button></form>
+ <form method="post" action="{{ url_for('provisioning_automation', action='retry-due') }}" style="display:inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="secondary">{{ t('Retry due blocked', 'أعد المحظورة المستحقة') }}</button></form>
+ {% if automation_progress.notifications %}
+ <details><summary>{{ t('Automation notifications', 'إشعارات الأتمتة') }}</summary>
+  <ul>{% for note in automation_progress.notifications[:10] %}
+   <li><bdi>{{ note.created }}</bdi> {{ note.platform }} — {{ note.event }}</li>{% endfor %}</ul>
+ </details>
+ {% endif %}
 </section>
 
 <section class="card block">

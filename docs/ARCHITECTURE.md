@@ -204,3 +204,18 @@ adds a status/group/retry summary and secret-free export/import; the runner adds
 bulk start across enabled platforms without weakening per-run checkpoints.
 
 Owner vault (`vault.py`): AES-256-GCM encrypted phone/address/password-choice/card-metadata; key from `SOCIAL_PILOT_VAULT_PASSPHRASE` env only; ciphertext-only SQLite; official-domain + confirm-guarded auto-fill; PAN/CVV rejected everywhere.
+
+One-click automation (`automation.py`): onboarding wizard (single Gmail/
+settings/vault entry, goal presets video/community/monetization/all,
+readiness checklist without secret values), sequential run-all over the
+runner that auto-advances non-human steps, pauses only at owner
+checkpoints, auto-resumes on confirm, continues past blocked platforms,
+and retries due blocks with backoff/max-attempts/quiet-hours from settings
+timezone. Gmail verification-code auto-fetch+fill is explicit opt-in
+(official sender domains, recent, transient, official-domain fill, never
+stored/logged); vault password/phone auto-fill likewise requires the
+operator setting or per-run confirm. Official-API profile setup
+(Mastodon/Bluesky/YouTube) stays behind existing live gates with read-back
+verification; guided tasks are never auto-completed unverified. Progress
+(% ready, checkpoint queue, human-action estimate, notifications) is
+exposed in dashboard, API and CLI. No CAPTCHA solving/bypass.

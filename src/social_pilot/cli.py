@@ -14,6 +14,7 @@ from googleapiclient.errors import HttpError
 
 from social_publish_mcp.server import Service
 
+from .automation import AutomationEngine, validate_wizard
 from .bluesky import BlueskyPublisher
 from .branding import BrandingError, generate_assets
 from .config import Settings
@@ -218,6 +219,26 @@ def main(argv: list[str] | None = None) -> int:
     code_cmd.add_argument("--confirm", action="store_true",
                           help="Required: confirm you want the code fetched and shown once")
 
+
+    wizard_cmd = provision_subs.add_parser(
+        "wizard", help="One-click onboarding from JSON {settings,preset,vault,start}")
+    wizard_cmd.add_argument("path")
+    provision_subs.add_parser("automation-plan",
+                              help="One-click plan + readiness checklist (no secrets)")
+    auto_start = provision_subs.add_parser(
+        "automation-start", help="Run all enabled platforms (pauses at owner checkpoints)")
+    auto_start.add_argument("--confirm-autofill", action="store_true",
+                            help="Confirm vault password/phone auto-fill on official domains")
+    provision_subs.add_parser("automation-status",
+                              help="Progress %%, checkpoint queue, human-action estimate")
+    auto_resume = provision_subs.add_parser(
+        "automation-resume", help="Confirm a checkpoint and auto-continue all platforms")
+    auto_resume.add_argument("platform", choices=PLATFORMS)
+    auto_resume.add_argument("--handle", default="")
+    auto_resume.add_argument("--url", default="")
+    auto_resume.add_argument("--existing", action="store_true")
+    provision_subs.add_parser("automation-retry-due",
+                              help="Retry due blocked platforms (backoff/quiet-hours aware)")
     provision_subs.add_parser("vault-status", help="Encrypted owner vault status (masked)")
     vault_set = provision_subs.add_parser(
         "vault-set", help="Save phone/address/password-policy/card-metadata from JSON (encrypted; PAN/CVV rejected)")
@@ -379,6 +400,65 @@ def main(argv: list[str] | None = None) -> int:
                         print(json.dumps(runner.latest_run(args.platform),
                                          ensure_ascii=False, indent=2, default=str))
 
+                elif args.provision_command in {"wizard", "automation-plan",
+                                                "automation-start", "automation-status",
+                                                "automation-resume", "automation-retry-due"}:
+                    engine = AutomationEngine(q, store, ProvisioningRunner(q, store),
+                                              OwnerVault(q), cfg)
+                    if args.provision_command == "wizard":
+                        with open(args.path, encoding="utf-8") as source:
+                            payload = json.load(source)
+                        wizard = validate_wizard(payload, owner=cfg.owner)
+                        settings = store.save_settings(wizard["settings"], owner=cfg.owner)
+                        if wizard["vault_profile"] is not None:
+                            OwnerVault(q).save_profile(wizard["vault_profile"])
+                        result = {"preset": wizard["preset"],
+                                  "readiness": engine.readiness(settings),
+                                  "plan": engine.plan(settings)}
+                        if isinstance(payload, dict) and payload.get("start") is True:
+                            gmail_source = None
+                            if settings["automation"]["gmail_code_opt_in"]:
+                                gmail_source = GmailSource(cfg)
+                                gmail_source.__enter__()
+                            try:
+                                result["run_all"] = engine.run_all(
+                                    settings, gmail_source=gmail_source,
+                                    confirm_autofill=payload.get("confirm_autofill") is True)
+                            finally:
+                                if gmail_source is not None:
+                                    gmail_source.__exit__(None, None, None)
+                        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "automation-plan":
+                        settings = store.load_settings(cfg.owner)
+                        print(json.dumps({"plan": engine.plan(settings),
+                                          "readiness": engine.readiness(settings)},
+                                         ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "automation-status":
+                        print(json.dumps(engine.progress(), ensure_ascii=False,
+                                         indent=2, default=str))
+                    else:
+                        settings = store.load_settings(cfg.owner)
+                        gmail_source = None
+                        if settings["automation"]["gmail_code_opt_in"]:
+                            gmail_source = GmailSource(cfg)
+                            gmail_source.__enter__()
+                        try:
+                            if args.provision_command == "automation-start":
+                                result = engine.run_all(
+                                    settings, gmail_source=gmail_source,
+                                    confirm_autofill=args.confirm_autofill)
+                            elif args.provision_command == "automation-retry-due":
+                                result = engine.retry_due(settings,
+                                                          gmail_source=gmail_source)
+                            else:
+                                result = engine.resume(
+                                    args.platform, settings, handle=args.handle,
+                                    profile_url=args.url, existing=args.existing,
+                                    gmail_source=gmail_source)
+                        finally:
+                            if gmail_source is not None:
+                                gmail_source.__exit__(None, None, None)
+                        print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
                 elif args.provision_command.startswith("vault-"):
                     vault = OwnerVault(q)
                     if args.provision_command == "vault-status":

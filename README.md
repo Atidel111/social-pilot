@@ -108,4 +108,15 @@ in environment variables and settings keep only the variable name. See
 [Platform provisioning](docs/PLATFORM_PROVISIONING.md) and the
 [Arabic guide](docs/PLATFORM_PROVISIONING.ar.md).
 
+One-click automation: enter Gmail/brand/persona and the vault once, pick a
+goal preset (`video`/`community`/`monetization`/`all`), and run all enabled
+platforms sequentially from the dashboard, API or CLI
+(`provision wizard|automation-plan|automation-start|automation-status|
+automation-resume|automation-retry-due`). Non-human steps auto-advance,
+owner checkpoints pause and auto-resume on confirm, blocked platforms are
+skipped and retried after backoff outside quiet hours, and progress shows
+% ready, the checkpoint queue and estimated remaining human actions. Gmail
+verification-code auto-fetch+fill and vault password/phone auto-fill are
+explicit opt-ins (official sender/domain only, codes never stored).
+
 Encrypted owner vault: phone, full address, per-platform generated (or user-chosen) passwords and card metadata (brand/last4/expiry only — never the full card number or CVV), auto-filled only on official signup domains after explicit confirm. See `docs/PLATFORM_PROVISIONING.md`.

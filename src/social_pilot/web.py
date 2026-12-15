@@ -20,6 +20,7 @@ from social_publish_mcp.models import PostJob
 from social_publish_mcp.runner import duplicate_problems, job_from_dict, parse_time, validate
 
 from . import __version__
+from .automation import AutomationEngine, preset_platforms, validate_wizard
 from .bluesky import validate_job as validate_bluesky_job
 from .branding import MAX_BANNER_BYTES, generate_assets
 from .config import Settings
@@ -292,6 +293,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     store = ProvisioningStore(q)
     runner = ProvisioningRunner(q, store)
     vault = OwnerVault(q)
+    automation = AutomationEngine(q, store, runner, vault, cfg)
 
     def provisioning_settings_from_form() -> dict:
         form = request.form
@@ -317,6 +319,13 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                    "secret_ref": form.get("ai_secret_ref", "SOCIAL_PILOT_LLM_API_KEY"),
                    "base_url": form.get("ai_base_url", "https://api.openai.com/v1")},
             "enabled_platforms": form.getlist("enabled_platforms") or list(PLATFORMS),
+            "automation": {"goal": form.get("automation_goal", "all"),
+                           "driver": form.get("automation_driver", "manual"),
+                           "gmail_code_opt_in": form.get("gmail_code_opt_in") == "1",
+                           "autofill_owner_fields": form.get("autofill_owner_fields") == "1",
+                           "max_retry_attempts": int(form.get("max_retry_attempts", "5") or 5),
+                           "quiet_start": form.get("quiet_start", "23:00"),
+                           "quiet_end": form.get("quiet_end", "07:00")},
         }
 
     def provisioning_action(platform: str, data: dict) -> dict:
@@ -377,7 +386,9 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                                group_labels=GROUP_LABELS, statuses=STATUSES,
                                visible=visible, filter_q=query, filter_group=group,
                                filter_status=status,
-                               runs={p: runner.latest_run(p) for p in PLATFORMS}, vault=vault.status())
+                               runs={p: runner.latest_run(p) for p in PLATFORMS}, vault=vault.status(),
+                               automation_progress=automation.progress(settings),
+                               automation_readiness=automation.readiness(settings))
 
 
     def vault_profile_from_form() -> dict:
@@ -428,6 +439,78 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         except Timeout:
             flash("busy")
         return redirect(url_for("provisioning", _anchor="vault"))
+
+
+    @app.post("/provisioning/wizard")
+    def provisioning_wizard():
+        """One-click onboarding: preset + settings already entered + start."""
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                preset = request.form.get("preset", settings["automation"]["goal"])
+                settings = {**settings, "enabled_platforms": preset_platforms(preset),
+                            "automation": {**settings["automation"], "goal": preset,
+                                           "driver": request.form.get("driver", "manual"),
+                                           "gmail_code_opt_in":
+                                               request.form.get("gmail_code_opt_in") == "1",
+                                           "autofill_owner_fields":
+                                               request.form.get("autofill_owner_fields") == "1"}}
+                settings = store.save_settings(settings, owner=cfg.owner)
+                gmail_source = None
+                if settings["automation"]["gmail_code_opt_in"]:
+                    gmail_source = GmailSource(cfg)
+                    gmail_source.__enter__()
+                try:
+                    automation.run_all(settings, gmail_source=gmail_source,
+                                       confirm_autofill=settings["automation"]
+                                       ["autofill_owner_fields"])
+                finally:
+                    if gmail_source is not None:
+                        gmail_source.__exit__(None, None, None)
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning", _anchor="automation"))
+
+    @app.post("/provisioning/automation/<action>")
+    def provisioning_automation(action: str):
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                gmail_source = None
+                if settings["automation"]["gmail_code_opt_in"]:
+                    gmail_source = GmailSource(cfg)
+                    gmail_source.__enter__()
+                try:
+                    if action == "start":
+                        automation.run_all(settings, gmail_source=gmail_source,
+                                           confirm_autofill=request.form.get(
+                                               "confirm_autofill") == "1")
+                    elif action == "retry-due":
+                        automation.retry_due(settings, gmail_source=gmail_source)
+                    elif action == "resume":
+                        platform = request.form.get("platform", "")
+                        if platform not in PLATFORMS:
+                            abort(404)
+                        automation.resume(platform, settings,
+                                          handle=request.form.get("handle", ""),
+                                          profile_url=request.form.get("profile_url", ""),
+                                          existing=request.form.get("existing") == "1",
+                                          gmail_source=gmail_source)
+                    else:
+                        abort(404)
+                finally:
+                    if gmail_source is not None:
+                        gmail_source.__exit__(None, None, None)
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning", _anchor="automation"))
 
     @app.post("/provisioning/bulk-start")
     def provisioning_bulk_start():
@@ -669,6 +752,89 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         except ProvisioningError as exc:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"vault": result})
+
+
+    @app.get("/api/v1/automation/plan")
+    def api_automation_plan():
+        settings = store.load_settings(cfg.owner)
+        return jsonify({"plan": automation.plan(settings),
+                        "readiness": automation.readiness(settings)})
+
+    @app.get("/api/v1/automation/status")
+    def api_automation_status():
+        return jsonify({"progress": automation.progress()})
+
+    @app.post("/api/v1/automation/wizard")
+    def api_automation_wizard():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON wizard object required"}), 400
+        try:
+            reject_card_secrets(body)
+            with lock():
+                wizard = validate_wizard(body, owner=cfg.owner)
+                settings = store.save_settings(wizard["settings"], owner=cfg.owner)
+                if wizard["vault_profile"] is not None:
+                    vault.save_profile(wizard["vault_profile"])
+                result = {"preset": wizard["preset"], "settings": settings,
+                          "readiness": automation.readiness(settings),
+                          "plan": automation.plan(settings)}
+                if body.get("start") is True:
+                    gmail_source = None
+                    if settings["automation"]["gmail_code_opt_in"]:
+                        gmail_source = GmailSource(cfg)
+                        gmail_source.__enter__()
+                    try:
+                        result["run_all"] = automation.run_all(
+                            settings, gmail_source=gmail_source,
+                            confirm_autofill=body.get("confirm_autofill") is True)
+                    finally:
+                        if gmail_source is not None:
+                            gmail_source.__exit__(None, None, None)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
+
+    @app.post("/api/v1/automation/<action>")
+    def api_automation_action(action: str):
+        body = request.get_json(silent=True) or {}
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                gmail_source = None
+                if settings["automation"]["gmail_code_opt_in"]:
+                    gmail_source = GmailSource(cfg)
+                    gmail_source.__enter__()
+                try:
+                    if action == "start":
+                        result = automation.run_all(
+                            settings, gmail_source=gmail_source,
+                            confirm_autofill=body.get("confirm_autofill") is True)
+                    elif action == "retry-due":
+                        result = automation.retry_due(settings,
+                                                      gmail_source=gmail_source)
+                    elif action == "resume":
+                        platform = str(body.get("platform", ""))
+                        if platform not in PLATFORMS:
+                            return jsonify({"error": "unknown platform"}), 404
+                        result = automation.resume(
+                            platform, settings, handle=str(body.get("handle", "")),
+                            profile_url=str(body.get("profile_url", "")),
+                            existing=body.get("existing") is True,
+                            gmail_source=gmail_source)
+                    else:
+                        return jsonify({"error": "unknown automation action"}), 404
+                finally:
+                    if gmail_source is not None:
+                        gmail_source.__exit__(None, None, None)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
 
     @app.post("/api/v1/provisioning/<platform>/code")
     def api_provisioning_code(platform: str):
