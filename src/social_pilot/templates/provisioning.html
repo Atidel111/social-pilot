@@ -56,6 +56,49 @@
  </form>
 </section>
 
+
+<section class="card block" id="vault">
+ <h2>{{ t('Encrypted owner vault (phone, address, passwords, card metadata)', 'خزنة المالك المشفرة (الهاتف، العنوان، كلمات المرور، بيانات البطاقة)') }}</h2>
+ <p class="small">{{ t('Encrypted at rest (AES-GCM); the key comes from the SOCIAL_PILOT_VAULT_PASSPHRASE environment variable and is never stored. Auto-fill happens only on the official platform domain after your explicit confirm. The full card number and CVV are never stored or filled — type them only on the platform/payment page; here keep brand + last 4 + expiry only.',
+ 'مشفرة عند الحفظ (AES-GCM)؛ يأتي المفتاح من متغير البيئة SOCIAL_PILOT_VAULT_PASSPHRASE ولا يُحفظ أبدًا. الملء التلقائي على النطاق الرسمي فقط بعد تأكيدك الصريح. رقم البطاقة الكامل وCVV لا يُحفظان ولا يُملآن أبدًا — اكتبهما في صفحة المنصة/الدفع فقط؛ هنا العلامة وآخر 4 أرقام والانتهاء فقط.') }}</p>
+ <p>{{ t('Status', 'الحالة') }}: {% if vault.configured %}{{ t('configured', 'مهيأة') }}{% else %}{{ t('not configured', 'غير مهيأة') }}{% endif %} ·
+    {% if vault.unlocked %}{{ t('unlocked', 'مفتوحة') }}{% else %}{{ t('locked', 'مقفلة') }}{% endif %}
+    {% if vault.profile %}· {{ vault.profile.phone_masked }} · {{ vault.profile.payment.brand }} •••• {{ vault.profile.payment.last4 }}{% endif %}</p>
+ <form method="post" action="{{ url_for('provisioning_vault_action', action='unlock') }}" style="display:inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ t('Unlock', 'افتح') }}</button></form>
+ <form method="post" action="{{ url_for('provisioning_vault_action', action='lock') }}" style="display:inline">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><button class="secondary">{{ t('Lock', 'اقفل') }}</button></form>
+ <form method="post" action="{{ url_for('provisioning_vault_save') }}" class="settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="fields">
+   <label>{{ t('Phone (E.164)', 'الهاتف (E.164)') }} <input name="phone" placeholder="+216…" dir="ltr" autocomplete="tel"></label>
+   <label>{{ t('Full name', 'الاسم الكامل') }} <input name="full_name" dir="auto" autocomplete="name"></label>
+   <label class="wide">{{ t('Street address', 'العنوان') }} <input name="street" dir="auto" autocomplete="street-address"></label>
+   <label>{{ t('City', 'المدينة') }} <input name="city" dir="auto"></label>
+   <label>{{ t('Region/State', 'المنطقة/الولاية') }} <input name="region" dir="auto"></label>
+   <label>{{ t('Postal code', 'الرمز البريدي') }} <input name="postal_code" dir="ltr"></label>
+   <label>{{ t('Country (ISO 2)', 'الدولة (ISO 2)') }} <input name="country" maxlength="2" dir="ltr" placeholder="TN"></label>
+   <label>{{ t('Password mode', 'وضع كلمة المرور') }}
+    <select name="password_mode">
+     <option value="generate">{{ t('Generate unique strong password per platform', 'ولّد كلمة مرور قوية فريدة لكل منصة') }}</option>
+     <option value="user">{{ t('Use my own password (encrypted)', 'استخدم كلمة مروري (مشفرة)') }}</option>
+    </select></label>
+   <label>{{ t('Generated length', 'طول المولدة') }} <input type="number" name="password_length" min="12" max="64" value="20"></label>
+   <label><input type="checkbox" name="password_symbols" value="1" checked> {{ t('Include symbols', 'ضمّن الرموز') }}</label>
+   <label>{{ t('My password (user mode only)', 'كلمة مروري (وضع المستخدم فقط)') }}
+    <input type="password" name="user_password" autocomplete="new-password"></label>
+   <label>{{ t('Card brand', 'علامة البطاقة') }}
+    <select name="card_brand"><option value="">—</option><option>visa</option><option>mastercard</option><option>amex</option><option>discover</option><option>other</option></select></label>
+   <label>{{ t('Card last 4 digits only', 'آخر 4 أرقام فقط') }} <input name="card_last4" maxlength="4" pattern="[0-9]{4}" dir="ltr" autocomplete="off"></label>
+   <label>{{ t('Expiry month', 'شهر الانتهاء') }} <input type="number" name="card_exp_month" min="1" max="12"></label>
+   <label>{{ t('Expiry year', 'سنة الانتهاء') }} <input type="number" name="card_exp_year" min="2024" max="2100"></label>
+   <label>{{ t('Cardholder name', 'اسم حامل البطاقة') }} <input name="cardholder_name" dir="auto"></label>
+  </div>
+  <button class="primary">{{ t('Save encrypted vault profile', 'احفظ ملف الخزنة المشفر') }}</button>
+ </form>
+ <p class="small">{{ t('Reveal/fill via API or CLI only after explicit confirm; values auto-hide and are rate-limited. Fields above are blank on reload by design (masked status only).', 'الإظهار/الملء عبر API أو CLI بعد تأكيد صريح فقط؛ تُخفى القيم تلقائيًا ومحدودة المعدل. الحقول فارغة عند إعادة التحميل عمدًا (حالة مقنعة فقط).') }}</p>
+</section>
+
 <section class="card block">
  <h2>{{ t('Status summary', 'ملخص الحالة') }}</h2>
  <p>{{ board.summary.total }} {{ t('platforms', 'منصة') }} ·
