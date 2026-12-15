@@ -490,6 +490,12 @@ def default_settings(owner: str = "") -> dict:
         "ai": {"provider": "none", "model": "", "secret_ref": "SOCIAL_PILOT_LLM_API_KEY",
                "base_url": "https://api.openai.com/v1"},
         "enabled_platforms": list(PLATFORMS),
+        # One-click automation preferences (no secrets; Gmail code auto-fetch
+        # is explicit opt-in, off by default).
+        "automation": {"goal": "all", "driver": "manual",
+                       "gmail_code_opt_in": False, "autofill_owner_fields": False,
+                       "max_retry_attempts": 5,
+                       "quiet_start": "23:00", "quiet_end": "07:00"},
     }
 
 
@@ -587,6 +593,27 @@ def validate_settings(data: object, *, owner: str = "") -> dict:
             or any(platform not in PLATFORMS for platform in enabled)):
         raise ProvisioningError(f"enabled_platforms must be chosen from: {', '.join(PLATFORMS)}")
     merged["enabled_platforms"] = [p for p in PLATFORMS if p in enabled]
+    auto = merged["automation"]
+    if not isinstance(auto, dict) or set(auto) - {"goal", "driver", "gmail_code_opt_in",
+                                                  "autofill_owner_fields", "max_retry_attempts",
+                                                  "quiet_start", "quiet_end"}:
+        raise ProvisioningError("automation may contain goal, driver, gmail_code_opt_in, "
+                                "autofill_owner_fields, max_retry_attempts, quiet_start, quiet_end")
+    auto = {**default_settings()["automation"], **auto}
+    if auto["goal"] not in {"video", "community", "monetization", "all"}:
+        raise ProvisioningError("automation.goal must be video, community, monetization or all")
+    if auto["driver"] not in {"manual", "extension"}:
+        raise ProvisioningError("automation.driver must be manual or extension")
+    for flag in ("gmail_code_opt_in", "autofill_owner_fields"):
+        if not isinstance(auto[flag], bool):
+            raise ProvisioningError(f"automation.{flag} must be true or false")
+    if (not isinstance(auto["max_retry_attempts"], int)
+            or isinstance(auto["max_retry_attempts"], bool)
+            or not 1 <= auto["max_retry_attempts"] <= 20):
+        raise ProvisioningError("automation.max_retry_attempts must be 1-20")
+    auto["quiet_start"] = _valid_time(auto["quiet_start"], "automation.quiet_start")
+    auto["quiet_end"] = _valid_time(auto["quiet_end"], "automation.quiet_end")
+    merged["automation"] = auto
     return merged
 
 

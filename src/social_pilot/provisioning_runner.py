@@ -413,6 +413,27 @@ _SECRET_FILL_JS = r"""
 }
 """
 
+_CODE_FILL_JS = r"""
+(code) => {
+  for (const el of document.querySelectorAll('input')) {
+    const type = (el.type || '').toLowerCase();
+    if (['hidden','checkbox','radio','file','date','password'].includes(type)) continue;
+    const label = [el.name, el.id, el.placeholder, el.autocomplete,
+                   el.getAttribute('aria-label') || ''].join(' ');
+    if (/captcha|password|card|cvv|cvc|phone/i.test(label)) continue;
+    if (/code|otp|verif|confirm/i.test(label) && !el.value) {
+      el.focus();
+      document.execCommand('selectAll', false, null);
+      document.execCommand('insertText', false, code);
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+      return ['verification_code'];
+    }
+  }
+  return [];
+}
+"""
+
 
 class ExtensionDriver:
     """Drive the operator's Chrome via the Social Publish MCP extension bridge.
@@ -445,6 +466,47 @@ class ExtensionDriver:
                                       f"use the manual copy flow. ({type(exc).__name__})",
                     "instruction_ar": "سائق إضافة Chrome غير متاح للملء التلقائي؛ "
                                       "استخدم النسخ اليدوي."}
+
+    def fill_code(self, platform: str, url: str, code: str) -> dict:
+        """Fill a transient Gmail verification code on the official domain only.
+
+        Used only when the operator explicitly opted in to Gmail code
+        automation; the code is never logged, audited or persisted.
+        """
+        from .vault import url_allowed_for_fill
+
+        if not url_allowed_for_fill(platform, url):
+            raise ProvisioningError(f"refusing to fill a code on non-official URL for {platform}")
+        if not code or not code.isdigit() or not 4 <= len(code) <= 8:
+            raise ProvisioningError("verification code must be 4-8 digits")
+        try:
+            return asyncio.run(self._fill_code(url, code))
+        except Exception as exc:
+            return {"outcome": "blocked", "blocker_code": "driver_unavailable",
+                    "instruction_en": "Chrome extension driver unavailable for code fill; "
+                                      f"enter the code yourself. ({type(exc).__name__})",
+                    "instruction_ar": "سائق إضافة Chrome غير متاح لملء الرمز؛ أدخل الرمز بنفسك."}
+
+    async def _fill_code(self, url: str, code: str) -> dict:
+        from social_publish_mcp.bridge import Bridge, ExtensionTransport
+        from social_publish_mcp.page import Page
+
+        bridge = Bridge()
+        await bridge.start()
+        try:
+            if not await bridge.wait_extension(self.wait_seconds):
+                return {"outcome": "blocked", "blocker_code": "driver_unavailable",
+                        "instruction_en": "Social Publish Chrome extension is not connected.",
+                        "instruction_ar": "إضافة Social Publish في Chrome غير متصلة."}
+            tab_id = await bridge.open_tab(url, active=True)
+            page = Page(ExtensionTransport(bridge, tab_id))
+            await page.goto(url)
+            filled = await page.eval(f"({_CODE_FILL_JS})({json.dumps(code)})") or []
+            return {"outcome": "done" if filled else "checkpoint",
+                    "checkpoint": "email_code",
+                    "detail": {"url": url, "filled": filled}}
+        finally:
+            await bridge.stop()
 
     async def _fill(self, url: str, values: dict) -> dict:
         from social_publish_mcp.bridge import Bridge, ExtensionTransport

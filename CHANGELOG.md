@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- Added one-click automation driven by the entered Gmail + settings:
+  onboarding wizard (single settings/vault entry, goal presets
+  video/community/monetization/all, readiness checklist without secret
+  values), sequential run-all across enabled platforms auto-advancing
+  non-human steps and pausing only at owner checkpoints, auto-resume on
+  checkpoint confirmation, continue-past-blocked with exponential-backoff
+  retry scheduler (max attempts + quiet hours in the settings timezone),
+  progress dashboard (% ready, checkpoint queue, estimated human actions,
+  notifications), and API/CLI equivalents
+  (`provision wizard|automation-plan|automation-start|automation-status|
+  automation-resume|automation-retry-due`). Gmail verification-code
+  auto-fetch+fill is explicit opt-in (`automation.gmail_code_opt_in`,
+  official sender domains only, recent, transient, official-domain fill,
+  never stored/logged); vault password/phone auto-fill requires the
+  operator setting or per-run confirm; official-API profile setup stays
+  behind existing live gates with read-back verification. No CAPTCHA
+  solving/bypass, fake/duplicate accounts, plaintext secrets or full
+  card/CVV.
+
+
 - Added encrypted owner vault for provisioning: phone (E.164), full address, per-platform generated strong passwords (length/symbol policy) or user-chosen password, and bank-card metadata only (brand/last4/expiry/cardholder — full card number and CVV are never stored or filled and PAN/CVV-like input is rejected). AES-256-GCM at rest, key from `SOCIAL_PILOT_VAULT_PASSPHRASE`; auto-fill only on official signup domains after explicit confirm; dashboard/API/CLI setup, status, unlock/lock, reveal, regenerate and fill.
 
 ## Unreleased

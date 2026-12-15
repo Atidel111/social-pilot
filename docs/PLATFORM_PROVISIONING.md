@@ -254,3 +254,67 @@ Dashboard: Provisioning → Encrypted owner vault. API: `GET|PUT /api/v1/vault`,
 `provision vault-status|vault-set <file>|vault-unlock|vault-lock|vault-reveal
 <platform> --confirm|vault-regenerate <platform> --confirm|vault-fill
 <platform> --confirm [--driver extension]`.
+
+## One-click automation (Gmail + settings driven)
+
+Everything is driven by what you enter once: registered Gmail, brand/niche/
+audience/languages/persona/timezone/schedule, AI provider (key stays in an
+environment variable; settings keep only its name), the encrypted vault
+(phone/address/password policy), and a goal preset — `video`, `community`,
+`monetization` or `all` (28 platforms). The onboarding wizard validates all
+of it in one entry and shows a readiness checklist (Gmail identity, Gmail
+IMAP reachability, AI key env present, vault unlocked, Chrome extension
+connected) without exposing any secret value.
+
+**Exact one-click flow**
+
+1. Dashboard → Provisioning: save operator settings once, save/unlock the
+   vault once, then in **One-click automation** choose the goal preset and
+   driver and press *One-click: apply preset and run all* — or use the
+   wizard API/CLI below with a single JSON payload.
+2. Profiles and the 30-day calendar are generated if missing. Enabled
+   platforms are then driven **sequentially**: check existing account (never
+   duplicate), open the official sign-up, prefill non-secret brand fields,
+   and auto-advance every non-human step.
+3. The run pauses only at owner checkpoints: CAPTCHA, SMS/phone code, date
+   of birth, identity/tax/payment, and password/email-code when the
+   automations below are off. Confirming a checkpoint (dashboard checkpoint
+   queue, API or CLI resume) auto-resumes that platform and continues with
+   the rest.
+4. A soft-blocked platform never stops the others: it is skipped, keeps its
+   exact blocker, and `retry-due` retries it after exponential backoff,
+   up to `automation.max_retry_attempts`, never during quiet hours
+   (`automation.quiet_start`–`quiet_end` in your timezone).
+5. Progress shows overall % ready, per-platform state, the next checkpoint
+   queue (quick actions first), estimated remaining human actions and an
+   automation notifications log.
+
+**Opt-in automations (off by default)**
+
+- `automation.gmail_code_opt_in`: when you explicitly enable it, email
+  verification codes are fetched automatically **only** from the platform's
+  official sender domains, only recent mail, filled transiently on the
+  official domain via the extension driver, and never stored or logged.
+  When off, the confirm-first code flow is unchanged. Recent official-sender
+  Gmail notifications can also be classified (welcome/verify/blocked/
+  security) without returning bodies or codes.
+- `automation.autofill_owner_fields` (or per-run confirm): vault
+  password/phone/address auto-fill on official signup domains during
+  one-click runs. Without it, password/phone remain manual checkpoints.
+
+Official-API profile setup (Mastodon/Bluesky/YouTube metadata) runs only
+behind the existing live gates with pinned credentials and is verified by
+read-back before any API task is marked done; guided development tasks are
+never auto-completed unverified. Safety is unchanged: no CAPTCHA solving or
+bypass, no fake/duplicate accounts, no plaintext secrets, no full card
+number/CVV, stop on soft-block.
+
+CLI: `provision wizard <file>` (JSON `{settings, preset, vault, start,
+confirm_autofill}`), `provision automation-plan`, `provision
+automation-start [--confirm-autofill]`, `provision automation-status`,
+`provision automation-resume <platform> [--handle H --url U --existing]`,
+`provision automation-retry-due`.
+
+API: `GET /api/v1/automation/plan`, `GET /api/v1/automation/status`,
+`POST /api/v1/automation/wizard`, `POST /api/v1/automation/start`,
+`POST /api/v1/automation/resume`, `POST /api/v1/automation/retry-due`.
