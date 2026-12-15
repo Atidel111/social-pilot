@@ -46,6 +46,7 @@ from .provisioning_runner import (
 )
 from .queue import Queue
 from .setup_guide import STEPS, checklist, set_step
+from .vault import OwnerVault, reject_card_secrets
 from .vpn import VPNError, ensure_vpn, monitor_vpn
 from .youtube_setup import CHANNEL_ID, setup, setup_status
 
@@ -290,6 +291,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
 
     store = ProvisioningStore(q)
     runner = ProvisioningRunner(q, store)
+    vault = OwnerVault(q)
 
     def provisioning_settings_from_form() -> dict:
         form = request.form
@@ -375,7 +377,57 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                                group_labels=GROUP_LABELS, statuses=STATUSES,
                                visible=visible, filter_q=query, filter_group=group,
                                filter_status=status,
-                               runs={p: runner.latest_run(p) for p in PLATFORMS})
+                               runs={p: runner.latest_run(p) for p in PLATFORMS}, vault=vault.status())
+
+
+    def vault_profile_from_form() -> dict:
+        form = request.form
+        reject_card_secrets(form.to_dict())
+        return {
+            "phone": form.get("phone", ""),
+            "address": {"full_name": form.get("full_name", ""), "street": form.get("street", ""),
+                        "city": form.get("city", ""), "region": form.get("region", ""),
+                        "postal_code": form.get("postal_code", ""),
+                        "country": form.get("country", "")},
+            "password_policy": {"mode": form.get("password_mode", "generate"),
+                                "length": form.get("password_length", "20"),
+                                "symbols": form.get("password_symbols") == "1"},
+            "user_password": form.get("user_password", ""),
+            "payment": {"brand": form.get("card_brand", ""), "last4": form.get("card_last4", ""),
+                        "exp_month": form.get("card_exp_month", ""),
+                        "exp_year": form.get("card_exp_year", ""),
+                        "cardholder_name": form.get("cardholder_name", ""),
+                        "billing_same_as_address": True},
+        }
+
+    @app.post("/provisioning/vault")
+    def provisioning_vault_save():
+        try:
+            with lock():
+                vault.save_profile(vault_profile_from_form())
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning", _anchor="vault"))
+
+    @app.post("/provisioning/vault/<action>")
+    def provisioning_vault_action(action: str):
+        try:
+            with lock():
+                if action == "unlock":
+                    vault.unlock()
+                elif action == "lock":
+                    vault.lock()
+                else:
+                    abort(404)
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning", _anchor="vault"))
 
     @app.post("/provisioning/bulk-start")
     def provisioning_bulk_start():
@@ -549,6 +601,74 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         except ProvisioningError as exc:
             return jsonify({"error": str(exc)}), 400
         return jsonify({"platform": result})
+
+
+    @app.route("/api/v1/vault", methods=["GET", "PUT"])
+    def api_vault():
+        if request.method == "GET":
+            return jsonify({"vault": vault.status()})
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON vault profile required"}), 400
+        try:
+            reject_card_secrets(body)
+            with lock():
+                result = vault.save_profile(body.get("profile", body))
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"vault": result})
+
+    @app.post("/api/v1/vault/<action>")
+    def api_vault_action(action: str):
+        body = request.get_json(silent=True) or {}
+        try:
+            reject_card_secrets(body)
+            with lock():
+                if action == "unlock":
+                    result = vault.unlock()
+                elif action == "lock":
+                    result = vault.lock()
+                elif action == "reveal":
+                    platform = str(body.get("platform", ""))
+                    if platform not in PLATFORMS:
+                        return jsonify({"error": "unknown platform"}), 404
+                    result = vault.reveal(platform, confirm=body.get("confirm") is True)
+                elif action == "regenerate":
+                    platform = str(body.get("platform", ""))
+                    if platform not in PLATFORMS:
+                        return jsonify({"error": "unknown platform"}), 404
+                    if body.get("confirm") is not True:
+                        return jsonify({"error": "operator confirmation required"}), 400
+                    vault.password_for(platform, regenerate=True)
+                    result = {"platform": platform, "regenerated": True}
+                elif action == "fill":
+                    platform = str(body.get("platform", ""))
+                    if platform not in PLATFORMS:
+                        return jsonify({"error": "unknown platform"}), 404
+                    url = str(body.get("url") or CAPABILITIES[platform]["signup_url"])
+                    values = vault.fill_values(platform, url,
+                                               confirm=body.get("confirm") is True)
+                    driver_name = str(body.get("driver", "manual"))
+                    if driver_name == "extension":
+                        from .provisioning_runner import ExtensionDriver
+                        result = ExtensionDriver().fill_secrets(platform, url, values)
+                    elif driver_name == "manual":
+                        # Copy-on-confirm: values shown once to the signed-in owner.
+                        result = {"outcome": "manual_copy", "url": url, "values": values,
+                                  "auto_hide_seconds": 30}
+                    else:
+                        return jsonify({"error": "driver must be manual or extension"}), 400
+                elif action == "payment-checkpoint":
+                    result = vault.payment_checkpoint()
+                else:
+                    return jsonify({"error": "unknown vault action"}), 404
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"vault": result})
 
     @app.post("/api/v1/provisioning/<platform>/code")
     def api_provisioning_code(platform: str):
