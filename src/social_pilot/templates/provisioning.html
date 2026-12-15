@@ -42,8 +42,11 @@
   <fieldset><legend>{{ t('Short days', 'أيام المقاطع القصيرة') }}</legend>
    {% for day in ['mon','tue','wed','thu','fri','sat','sun'] %}<label><input type="checkbox" name="short_days" value="{{ day }}" {% if day in settings.schedule.short_days %}checked{% endif %}> {{ day }}</label>{% endfor %}
   </fieldset>
-  <fieldset><legend>{{ t('Enabled platforms', 'المنصات المفعلة') }}</legend>
-   {% for platform in platforms %}<label><input type="checkbox" name="enabled_platforms" value="{{ platform }}" {% if platform in settings.enabled_platforms %}checked{% endif %}> {{ platform }}</label>{% endfor %}
+  <fieldset><legend>{{ t('Enabled platforms', 'المنصات المفعلة') }} ({{ platforms|length }})</legend>
+   {% for group, members in groups.items() %}
+   <p class="small"><b>{{ t(group_labels[group][0], group_labels[group][1]) }}</b></p>
+   {% for platform in members %}<label><input type="checkbox" name="enabled_platforms" value="{{ platform }}" {% if platform in settings.enabled_platforms %}checked{% endif %}> {{ capabilities[platform].label }}</label>{% endfor %}
+   {% endfor %}
   </fieldset>
   <button class="primary">{{ t('Save settings', 'حفظ الإعدادات') }}</button>
  </form>
@@ -53,13 +56,54 @@
  </form>
 </section>
 
+<section class="card block">
+ <h2>{{ t('Status summary', 'ملخص الحالة') }}</h2>
+ <p>{{ board.summary.total }} {{ t('platforms', 'منصة') }} ·
+    {{ board.summary.ready }} {{ t('ready', 'جاهزة') }} ·
+    {{ board.summary.blocked }} {{ t('blocked/failed', 'محظورة/فاشلة') }}
+    {% for status, count in board.summary.by_status.items() %}· {{ status }}: {{ count }}{% endfor %}</p>
+ {% if board.summary.next_retries %}
+ <p class="small">{{ t('Upcoming retries', 'إعادات المحاولة القادمة') }}:
+  {% for retry in board.summary.next_retries %}<bdi>{{ retry.platform }} → {{ retry.next_retry_at }}</bdi>{% if not loop.last %} · {% endif %}{% endfor %}</p>
+ {% endif %}
+ <form method="get" action="{{ url_for('provisioning') }}" class="settings-form">
+  <label>{{ t('Search', 'بحث') }} <input name="q" value="{{ filter_q }}" dir="auto"></label>
+  <label>{{ t('Group', 'المجموعة') }}
+   <select name="group"><option value="">{{ t('All groups', 'كل المجموعات') }}</option>
+   {% for group in groups %}<option value="{{ group }}" {% if filter_group == group %}selected{% endif %}>{{ t(group_labels[group][0], group_labels[group][1]) }}</option>{% endfor %}</select></label>
+  <label>{{ t('Status', 'الحالة') }}
+   <select name="status"><option value="">{{ t('All statuses', 'كل الحالات') }}</option>
+   {% for status in statuses %}<option value="{{ status }}" {% if filter_status == status %}selected{% endif %}>{{ status }}</option>{% endfor %}</select></label>
+  <button class="secondary">{{ t('Filter', 'صفِّ') }}</button>
+ </form>
+ <form method="post" action="{{ url_for('provisioning_bulk_start') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>{{ t('Driver', 'السائق') }}
+   <select name="driver"><option value="manual">manual</option><option value="extension">extension (Chrome)</option></select></label>
+  <button class="primary">{{ t('Start runs for all enabled platforms', 'ابدأ التشغيل لكل المنصات المفعلة') }}</button>
+  <span class="small">{{ t('Each run still pauses at its owner checkpoints.', 'يتوقف كل تشغيل عند نقاط تحقق المالك.') }}</span>
+ </form>
+ <p><a href="{{ url_for('provisioning_export') }}">{{ t('Export provisioning state (JSON, no secrets)', 'صدّر حالة التهيئة (JSON، بلا أسرار)') }}</a></p>
+ <details><summary>{{ t('Import provisioning state', 'استورد حالة التهيئة') }}</summary>
+  <form method="post" action="{{ url_for('provisioning_import') }}">
+   <input type="hidden" name="csrf" value="{{ csrf }}">
+   <label class="wide">{{ t('Paste an export JSON (passwords/keys are rejected)', 'الصق JSON التصدير (تُرفض كلمات المرور/المفاتيح)') }}
+    <textarea name="payload" rows="6" dir="ltr"></textarea></label>
+   <button class="secondary">{{ t('Import', 'استورد') }}</button>
+  </form>
+ </details>
+</section>
+
 <section class="block">
- <h2>{{ t('Provisioning board', 'لوحة التهيئة') }}</h2>
+ <h2>{{ t('Provisioning board', 'لوحة التهيئة') }} ({{ visible|length }}/{{ board.platforms|length }})</h2>
  <div class="checklist-grid">
- {% for account in board.platforms %}
+ {% for account in visible %}
   <article class="card" id="platform-{{ account.platform }}">
-   <h3>{{ account.capability.label }} <span class="pill">{{ account.status }}</span></h3>
+   <h3>{{ account.capability.label }} <span class="pill">{{ account.status }}</span>
+       <span class="pill">{{ t(group_labels[account.capability.group][0], group_labels[account.capability.group][1]) }}</span>
+       <span class="pill">{{ account.capability.entity }}</span></h3>
    <p class="small">{{ account.capability.notes }}</p>
+   <p class="small">{{ t('Monetization', 'الربح') }}: {{ account.capability.monetization }}</p>
    <p class="small">{{ t('Creation', 'الإنشاء') }}: {{ account.capability.creation }} ·
       {{ t('Profile API', 'API البروفايل') }}: {{ account.capability.profile_api }} ·
       {{ t('Publishing', 'النشر') }}: {{ account.capability.publishing }}</p>

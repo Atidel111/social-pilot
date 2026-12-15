@@ -84,6 +84,9 @@ GET  /api/v1/provisioning/{platform}
 POST /api/v1/provisioning/generate
 POST /api/v1/provisioning/{platform}/action
 POST /api/v1/provisioning/{platform}/code
+GET  /api/v1/provisioning/export
+POST /api/v1/provisioning/import
+POST /api/v1/provisioning/bulk-start
 ```
 
 Settings carry the registered Gmail identity, brand, niche, languages, persona,
@@ -95,5 +98,5 @@ runner actions `run_start`, `run_advance`, `run_pause`, `run_confirm` and
 `run_retry` (with `driver: manual|extension`). Provisioning reads include the
 latest run, its steps and current checkpoint. The `code` endpoint requires
 `{"confirm": true}` and returns a recent Gmail verification code from the
-platform's official sender domains once; it is never stored or logged. See
+platform's official sender domains once; it is never stored or logged. `GET /api/v1/provisioning` also returns group membership, a status summary with upcoming retries, and registry completeness problems. Export/import move secret-free provisioning state (secrets in an import are rejected); bulk-start starts/resumes runs for all enabled platforms, each still pausing at owner checkpoints. See
 [Platform provisioning](PLATFORM_PROVISIONING.md).

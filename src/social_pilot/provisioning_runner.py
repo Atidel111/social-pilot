@@ -49,7 +49,20 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Protocol
 
-from .provisioning import CAPABILITIES, PLATFORMS, ProvisioningError, ProvisioningStore, _sanitize_detail
+from .provisioning import (
+    _FORMATS,
+    _PLATFORM_TASKS,
+    BIO_LIMITS,
+    CAPABILITIES,
+    DISPLAY_LIMITS,
+    GROUP_LABELS,
+    HANDLE_RULES,
+    PLATFORM_GROUPS,
+    PLATFORMS,
+    ProvisioningError,
+    ProvisioningStore,
+    _sanitize_detail,
+)
 from .queue import Queue
 
 RUN_STATUSES = ("running", "paused_checkpoint", "paused_operator", "blocked", "failed", "completed")
@@ -68,6 +81,25 @@ SENDER_DOMAINS: dict[str, tuple[str, ...]] = {
     "x": ("x.com", "twitter.com"),
     "mastodon": (),  # instance-dependent; operator reads the code in Gmail
     "bluesky": ("bsky.app", "blueskyweb.xyz"),
+    "rumble": ("rumble.com",),
+    "dailymotion": ("dailymotion.com",),
+    "vimeo": ("vimeo.com",),
+    "twitch": ("twitch.tv",),
+    "kick": ("kick.com",),
+    "linkedin": ("linkedin.com",),
+    "reddit": ("reddit.com", "redditmail.com"),
+    "snapchat": ("snapchat.com",),
+    "telegram": (),  # phone/app code, never email
+    "discord": ("discord.com",),
+    "tumblr": ("tumblr.com",),
+    "medium": ("medium.com",),
+    "substack": ("substack.com",),
+    "soundcloud": ("soundcloud.com",),
+    "spotify_podcasters": ("spotify.com",),
+    "patreon": ("patreon.com",),
+    "kofi": ("ko-fi.com",),
+    "linktree": ("linktr.ee",),
+    "google_business": ("google.com",),
 }
 PROFILE_URL_TEMPLATES = {
     "youtube": "https://www.youtube.com/@{handle}",
@@ -79,6 +111,25 @@ PROFILE_URL_TEMPLATES = {
     "x": "https://x.com/{handle}",
     "mastodon": "",
     "bluesky": "https://bsky.app/profile/{handle}",
+    "rumble": "https://rumble.com/user/{handle}",
+    "dailymotion": "https://www.dailymotion.com/{handle}",
+    "vimeo": "https://vimeo.com/{handle}",
+    "twitch": "https://www.twitch.tv/{handle}",
+    "kick": "https://kick.com/{handle}",
+    "linkedin": "https://www.linkedin.com/company/{handle}/",
+    "reddit": "https://www.reddit.com/user/{handle}/",
+    "snapchat": "https://www.snapchat.com/add/{handle}",
+    "telegram": "https://t.me/{handle}",
+    "discord": "",  # invite/vanity URL is recorded manually
+    "tumblr": "https://{handle}.tumblr.com/",
+    "medium": "https://medium.com/@{handle}",
+    "substack": "https://{handle}.substack.com/",
+    "soundcloud": "https://soundcloud.com/{handle}",
+    "spotify_podcasters": "",  # show URL contains a Spotify show ID, recorded manually
+    "patreon": "https://www.patreon.com/{handle}",
+    "kofi": "https://ko-fi.com/{handle}",
+    "linktree": "https://linktr.ee/{handle}",
+    "google_business": "",  # Maps/profile URL is recorded manually
 }
 # Human checkpoints per platform, in the order they usually appear.
 PLATFORM_CHECKPOINTS: dict[str, tuple[str, ...]] = {
@@ -91,6 +142,25 @@ PLATFORM_CHECKPOINTS: dict[str, tuple[str, ...]] = {
     "x": ("password", "captcha", "phone"),
     "mastodon": ("confirm", "password", "email_code"),
     "bluesky": ("password", "email_code"),
+    "rumble": ("password", "captcha", "email_code", "identity"),
+    "dailymotion": ("password", "captcha", "email_code"),
+    "vimeo": ("password", "email_code"),
+    "twitch": ("dob", "password", "captcha", "email_code", "phone"),
+    "kick": ("password", "captcha", "email_code"),
+    "linkedin": ("confirm", "captcha"),
+    "reddit": ("password", "captcha", "email_code"),
+    "snapchat": ("dob", "password", "captcha", "phone", "sms_code"),
+    "telegram": ("phone", "sms_code", "confirm"),
+    "discord": ("dob", "password", "captcha", "email_code", "confirm"),
+    "tumblr": ("dob", "password", "captcha", "email_code"),
+    "medium": ("confirm", "email_code"),
+    "substack": ("email_code", "confirm"),
+    "soundcloud": ("password", "captcha", "email_code"),
+    "spotify_podcasters": ("confirm", "email_code"),
+    "patreon": ("password", "email_code"),
+    "kofi": ("password", "email_code"),
+    "linktree": ("password", "captcha", "email_code"),
+    "google_business": ("confirm", "phone", "identity"),
 }
 CHECKPOINT_TEXT = {
     "password": ("Enter a strong password yourself in the browser (never in Social Pilot), "
@@ -129,6 +199,55 @@ _EXISTING_PHRASES = (
     "account already exists", "already in use", "log in instead",
 )
 _CAPTCHA_PHRASES = ("captcha", "i'm not a robot", "confirm you're human", "verify you are human")
+
+
+def validate_registry() -> list[str]:
+    """Completeness check: every platform must be wired through every layer.
+
+    Returns a list of problems (empty when the registry is consistent).
+    Used by tests and `provision platforms --check`.
+    """
+    problems: list[str] = []
+    expected = set(PLATFORMS)
+    if len(expected) != len(PLATFORMS):
+        problems.append("duplicate platform keys in PLATFORMS")
+    layers = {
+        "HANDLE_RULES": HANDLE_RULES, "BIO_LIMITS": BIO_LIMITS,
+        "DISPLAY_LIMITS": DISPLAY_LIMITS, "CAPABILITIES": CAPABILITIES,
+        "_PLATFORM_TASKS": _PLATFORM_TASKS, "_FORMATS": _FORMATS,
+        "SENDER_DOMAINS": SENDER_DOMAINS, "PROFILE_URL_TEMPLATES": PROFILE_URL_TEMPLATES,
+        "PLATFORM_CHECKPOINTS": PLATFORM_CHECKPOINTS,
+    }
+    for name, layer in layers.items():
+        if set(layer) != expected:
+            problems.append(f"{name} mismatch: missing={sorted(expected - set(layer))} "
+                            f"extra={sorted(set(layer) - expected)}")
+    grouped = [member for members in PLATFORM_GROUPS.values() for member in members]
+    if sorted(grouped) != sorted(PLATFORMS):
+        problems.append("PLATFORM_GROUPS must partition PLATFORMS exactly once")
+    if set(GROUP_LABELS) != set(PLATFORM_GROUPS):
+        problems.append("GROUP_LABELS must cover every platform group")
+    for platform in PLATFORMS:
+        cap = CAPABILITIES.get(platform, {})
+        for field in ("label", "entity", "group", "creation", "profile_api", "publishing",
+                      "human_steps", "signup_url", "monetization", "notes"):
+            if not cap.get(field):
+                problems.append(f"{platform}: capability missing {field}")
+        if not str(cap.get("signup_url", "")).startswith("https://"):
+            problems.append(f"{platform}: signup_url must be HTTPS")
+        template = PROFILE_URL_TEMPLATES.get(platform, "")
+        if template and ("{handle}" not in template or not template.startswith("https://")):
+            problems.append(f"{platform}: profile URL template must be HTTPS with {{handle}}")
+        checkpoints = PLATFORM_CHECKPOINTS.get(platform, ())
+        if not checkpoints or any(c not in CHECKPOINTS for c in checkpoints):
+            problems.append(f"{platform}: checkpoints must be non-empty known checkpoints")
+        for domain in SENDER_DOMAINS.get(platform, ()):
+            if not re.fullmatch(r"[a-z0-9-]+(\.[a-z0-9-]+)+", domain):
+                problems.append(f"{platform}: bad sender domain {domain}")
+        lo, hi, _pattern = HANDLE_RULES.get(platform, (0, 0, None))
+        if not 1 <= lo <= hi <= 100:
+            problems.append(f"{platform}: implausible handle limits {lo}-{hi}")
+    return problems
 
 
 def profile_url_for(platform: str, handle: str) -> str:
@@ -394,8 +513,8 @@ def fetch_verification_code(source, platform: str, *, operator_confirmed: bool,
         raise ProvisioningError("operator confirmation is required before fetching a Gmail code")
     domains = SENDER_DOMAINS[platform]
     if not domains:
-        raise ProvisioningError(f"{platform} verification mail is instance-dependent; "
-                                "read the code in Gmail yourself")
+        raise ProvisioningError(f"{platform} does not send a usable email code here "
+                                "(instance- or phone/app-based); read the code yourself")
     if not 1 <= max_age_minutes <= 120:
         raise ProvisioningError("max_age_minutes must be 1-120")
     now = now or datetime.now(timezone.utc)
@@ -464,6 +583,29 @@ class ProvisioningRunner:
         if account["status"] == "not_started":
             self.store.transition(platform, "checking_existing", detail={"run_id": run_id})
         return self.get_run(run_id)
+
+
+    def bulk_start(self, settings: dict, *, driver: str = "manual") -> dict:
+        """Start/resume runs for every enabled platform that is not ready.
+
+        Platforms are started one at a time and each run still pauses at its
+        own owner checkpoints; this never creates accounts unattended.
+        """
+        self.store.ensure_platforms(settings)
+        started, skipped, errors = [], [], {}
+        for platform in settings["enabled_platforms"]:
+            account = self.store.get(platform)
+            if account["status"] == "ready":
+                skipped.append(platform)
+                continue
+            try:
+                run = self.start(platform, settings, driver=driver)
+                started.append({"platform": platform, "run_id": run["id"],
+                                "status": run["status"]})
+            except ProvisioningError as exc:
+                errors[platform] = str(exc)
+        return {"started": started, "skipped_ready": skipped, "errors": errors,
+                "summary": self.store.summary()}
 
     def get_run(self, run_id: int) -> dict:
         with self.q.connect() as db:

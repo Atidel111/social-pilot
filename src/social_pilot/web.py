@@ -28,8 +28,22 @@ from .intelligence import analyze_page, rank_controls
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
-from .provisioning import PLATFORMS, ProvisioningError, ProvisioningStore, validate_settings
-from .provisioning_runner import ProvisioningRunner, fetch_verification_code, make_driver
+from .provisioning import (
+    CAPABILITIES,
+    GROUP_LABELS,
+    PLATFORM_GROUPS,
+    PLATFORMS,
+    STATUSES,
+    ProvisioningError,
+    ProvisioningStore,
+    validate_settings,
+)
+from .provisioning_runner import (
+    ProvisioningRunner,
+    fetch_verification_code,
+    make_driver,
+    validate_registry,
+)
 from .queue import Queue
 from .setup_guide import STEPS, checklist, set_step
 from .vpn import VPNError, ensure_vpn, monitor_vpn
@@ -345,9 +359,56 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.get("/provisioning")
     def provisioning():
         settings = store.load_settings(cfg.owner)
+        board = store.board(settings)
+        query = request.args.get("q", "").strip().casefold()
+        group = request.args.get("group", "")
+        status = request.args.get("status", "")
+        visible = [account for account in board["platforms"]
+                   if (not group or account["capability"]["group"] == group)
+                   and (not status or account["status"] == status)
+                   and (not query or query in account["platform"]
+                        or query in account["capability"]["label"].casefold()
+                        or query in (account["handle"] or "").casefold())]
         return render_template("provisioning.html", page="provisioning", owner=cfg.owner,
-                               settings=settings, board=store.board(settings), platforms=PLATFORMS,
+                               settings=settings, board=board, platforms=PLATFORMS,
+                               capabilities=CAPABILITIES, groups=PLATFORM_GROUPS,
+                               group_labels=GROUP_LABELS, statuses=STATUSES,
+                               visible=visible, filter_q=query, filter_group=group,
+                               filter_status=status,
                                runs={p: runner.latest_run(p) for p in PLATFORMS})
+
+    @app.post("/provisioning/bulk-start")
+    def provisioning_bulk_start():
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                runner.bulk_start(settings, driver=request.form.get("driver", "manual"))
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning"))
+
+    @app.get("/provisioning/export.json")
+    def provisioning_export():
+        payload = json.dumps(store.export_state(cfg.owner), ensure_ascii=False, indent=2)
+        return send_file(BytesIO(payload.encode()), mimetype="application/json",
+                         as_attachment=True, download_name="social-pilot-provisioning.json")
+
+    @app.post("/provisioning/import")
+    def provisioning_import():
+        request.max_content_length = 2_000_000  # export JSON exceeds the small default cap
+        try:
+            with lock():
+                store.import_state(json.loads(request.form.get("payload", "")), owner=cfg.owner)
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning"))
 
     @app.post("/provisioning/settings")
     def provisioning_save_settings():
@@ -410,7 +471,44 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     def api_provisioning():
         settings = store.load_settings(cfg.owner)
         return jsonify({"settings": settings, **store.board(settings),
+                        "groups": {group: list(members)
+                                   for group, members in PLATFORM_GROUPS.items()},
+                        "registry_problems": validate_registry(),
                         "runs": {p: runner.latest_run(p) for p in PLATFORMS}})
+
+    @app.get("/api/v1/provisioning/export")
+    def api_provisioning_export():
+        return jsonify(store.export_state(cfg.owner))
+
+    @app.post("/api/v1/provisioning/import")
+    def api_provisioning_import():
+        request.max_content_length = 2_000_000  # export JSON exceeds the small default cap
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON provisioning export required"}), 400
+        try:
+            with lock():
+                result = store.import_state(body, owner=cfg.owner)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
+
+    @app.post("/api/v1/provisioning/bulk-start")
+    def api_provisioning_bulk_start():
+        body = request.get_json(silent=True) or {}
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                result = runner.bulk_start(settings,
+                                           driver=str(body.get("driver", "manual")))
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
 
     @app.get("/api/v1/provisioning/<platform>")
     def api_provisioning_platform(platform: str):

@@ -27,9 +27,42 @@ from .llm import LLMError, chat_json, llm_configured
 from .queue import Queue
 
 PLATFORMS = (
+    # Original nine (order kept for backward compatibility).
     "youtube", "facebook", "instagram", "threads", "tiktok",
     "pinterest", "x", "mastodon", "bluesky",
+    # Video / live
+    "rumble", "dailymotion", "vimeo", "twitch", "kick",
+    # Social / community
+    "linkedin", "reddit", "snapchat", "telegram", "discord", "tumblr",
+    # Publishing / audio
+    "medium", "substack", "soundcloud", "spotify_podcasters",
+    # Monetization / business / link-in-bio
+    "patreon", "kofi", "linktree", "google_business",
 )
+PLATFORM_GROUPS: dict[str, tuple[str, ...]] = {
+    "video": ("youtube", "tiktok", "rumble", "dailymotion", "vimeo"),
+    "live": ("twitch", "kick"),
+    "social": ("facebook", "instagram", "threads", "pinterest", "x",
+               "snapchat", "tumblr", "mastodon", "bluesky"),
+    "community": ("reddit", "telegram", "discord"),
+    "publishing": ("medium", "substack"),
+    "audio": ("soundcloud", "spotify_podcasters"),
+    "monetization": ("patreon", "kofi"),
+    "business": ("linkedin", "linktree", "google_business"),
+}
+GROUP_LABELS = {
+    "video": ("Video", "فيديو"), "live": ("Live streaming", "بث مباشر"),
+    "social": ("Social", "اجتماعي"), "community": ("Community", "مجتمع"),
+    "publishing": ("Publishing", "نشر وكتابة"), "audio": ("Audio / podcast", "صوت وبودكاست"),
+    "monetization": ("Monetization", "ربح ودعم"), "business": ("Business", "أعمال"),
+}
+
+
+def platform_group(platform: str) -> str:
+    for group, members in PLATFORM_GROUPS.items():
+        if platform in members:
+            return group
+    raise ProvisioningError(f"unknown platform: {platform}")
 STATUSES = (
     "not_started", "checking_existing", "needs_human_verification", "creating",
     "profile_setup", "ready", "blocked", "failed",
@@ -57,11 +90,40 @@ HANDLE_RULES: dict[str, tuple[int, int, re.Pattern]] = {
     "x": (1, 15, re.compile(r"[a-z0-9_]+")),
     "mastodon": (1, 30, re.compile(r"[a-z0-9_]+")),
     "bluesky": (3, 63, re.compile(r"[a-z0-9-]+")),
+    "rumble": (3, 30, re.compile(r"[a-z0-9_]+")),
+    "dailymotion": (3, 30, re.compile(r"[a-z0-9_]+")),
+    "vimeo": (3, 32, re.compile(r"[a-z0-9-]+")),
+    "twitch": (4, 25, re.compile(r"[a-z0-9_]+")),
+    "kick": (3, 25, re.compile(r"[a-z0-9_]+")),
+    "linkedin": (3, 100, re.compile(r"[a-z0-9-]+")),
+    "reddit": (3, 20, re.compile(r"[a-z0-9_-]+")),
+    "snapchat": (3, 15, re.compile(r"[a-z][a-z0-9._-]*")),
+    "telegram": (5, 32, re.compile(r"[a-z0-9_]+")),
+    "discord": (2, 32, re.compile(r"[a-z0-9._]+")),
+    "tumblr": (1, 32, re.compile(r"[a-z0-9-]+")),
+    "medium": (1, 30, re.compile(r"[a-z0-9_]+")),
+    "substack": (3, 30, re.compile(r"[a-z0-9-]+")),
+    "soundcloud": (3, 25, re.compile(r"[a-z0-9_-]+")),
+    "spotify_podcasters": (3, 50, re.compile(r"[a-z0-9-]+")),
+    "patreon": (3, 30, re.compile(r"[a-z0-9_]+")),
+    "kofi": (3, 30, re.compile(r"[a-z0-9_]+")),
+    "linktree": (3, 30, re.compile(r"[a-z0-9._]+")),
+    "google_business": (3, 50, re.compile(r"[a-z0-9-]+")),
 }
 BIO_LIMITS = {"youtube": 1000, "facebook": 255, "instagram": 150, "threads": 150,
-              "tiktok": 80, "pinterest": 500, "x": 160, "mastodon": 500, "bluesky": 256}
+              "tiktok": 80, "pinterest": 500, "x": 160, "mastodon": 500, "bluesky": 256,
+              "rumble": 500, "dailymotion": 500, "vimeo": 500, "twitch": 300, "kick": 160,
+              "linkedin": 120, "reddit": 200, "snapchat": 250, "telegram": 255,
+              "discord": 190, "tumblr": 500, "medium": 160, "substack": 500,
+              "soundcloud": 500, "spotify_podcasters": 1000, "patreon": 500, "kofi": 500,
+              "linktree": 80, "google_business": 750}
 DISPLAY_LIMITS = {"youtube": 100, "facebook": 75, "instagram": 64, "threads": 64,
-                  "tiktok": 30, "pinterest": 65, "x": 50, "mastodon": 30, "bluesky": 64}
+                  "tiktok": 30, "pinterest": 65, "x": 50, "mastodon": 30, "bluesky": 64,
+                  "rumble": 50, "dailymotion": 50, "vimeo": 64, "twitch": 25, "kick": 25,
+                  "linkedin": 100, "reddit": 30, "snapchat": 50, "telegram": 128,
+                  "discord": 32, "tumblr": 64, "medium": 50, "substack": 100,
+                  "soundcloud": 50, "spotify_podcasters": 100, "patreon": 100, "kofi": 64,
+                  "linktree": 50, "google_business": 100}
 # What can be automated, what is guided, and what only the account owner can do.
 CAPABILITIES: dict[str, dict] = {
     "youtube": {
@@ -141,6 +203,221 @@ CAPABILITIES: dict[str, dict] = {
                  "the environment, never the main account password.",
     },
 }
+CAPABILITIES.update({
+    "rumble": {
+        "label": "Rumble", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "email_code", "captcha", "identity_tax_payment"],
+        "signup_url": "https://rumble.com/register.php",
+        "monetization": "Ad/licensing revenue after channel verification; identity, tax and "
+                        "payment setup by the owner; approval and rates are Rumble's decision.",
+        "notes": "Create the account, then a channel under it. Record the channel URL; "
+                 "user and channel URLs differ.",
+    },
+    "dailymotion": {
+        "label": "Dailymotion", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "partial", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "email_code", "captcha", "identity_tax_payment"],
+        "signup_url": "https://www.dailymotion.com/register",
+        "monetization": "Partner monetization is eligibility/review based; owner completes "
+                        "identity, tax and payment details.",
+        "notes": "Claim the channel name/handle during sign-up; API publishing needs the "
+                 "owner's developer credentials kept in the environment.",
+    },
+    "vimeo": {
+        "label": "Vimeo", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "email_code"],
+        "signup_url": "https://vimeo.com/join",
+        "monetization": "No general ad share; money comes from paid plans, rentals/OTT or "
+                        "client work. A paid plan purchase is always the owner's decision.",
+        "notes": "Free accounts have upload limits. Set the custom URL/handle in profile settings.",
+    },
+    "twitch": {
+        "label": "Twitch", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "date_of_birth_entry", "email_code",
+                        "captcha", "phone_verification", "identity_tax_payment"],
+        "signup_url": "https://www.twitch.tv/signup",
+        "monetization": "Affiliate/Partner programs have follower/viewer/stream thresholds, "
+                        "then owner identity, tax and payment setup.",
+        "notes": "Username becomes the channel URL. Enable 2FA before streaming.",
+    },
+    "kick": {
+        "label": "Kick", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "email_code", "captcha",
+                        "identity_tax_payment"],
+        "signup_url": "https://kick.com/signup",
+        "monetization": "Partner/affiliate revenue is eligibility based and paid only after "
+                        "owner identity, tax and payment setup.",
+        "notes": "Claim the channel slug at sign-up; enable 2FA and set stream rules/moderation.",
+    },
+    "linkedin": {
+        "label": "LinkedIn Page", "entity": "page", "creation": "guided_browser",
+        "profile_api": "partial", "publishing": "official_api_or_guided",
+        "human_steps": ["linkedin_login", "page_creation_confirm", "identity_verification"],
+        "signup_url": "https://www.linkedin.com/company/setup/new/",
+        "monetization": "No general creator ad share; value is leads, newsletter reach and "
+                        "sponsored work. Page ads are paid by the owner, never auto-bought.",
+        "notes": "A Page is created from the owner's real personal profile (an account with "
+                 "connections/history may be required). Never create a fake personal profile.",
+    },
+    "reddit": {
+        "label": "Reddit", "entity": "profile", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "captcha", "email_code"],
+        "signup_url": "https://www.reddit.com/register/",
+        "monetization": "Contributor Program needs eligibility (country, karma, awards) and "
+                        "owner identity/payment setup; most communities forbid self-promo spam.",
+        "notes": "Usernames cannot be changed later. A subreddit is a separate community "
+                 "entity created only after the account is established and rules allow it.",
+    },
+    "snapchat": {
+        "label": "Snapchat", "entity": "public_profile", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["date_of_birth_entry", "secure_password_entry", "phone_verification",
+                        "captcha", "identity_tax_payment"],
+        "signup_url": "https://accounts.snapchat.com/accounts/signup",
+        "monetization": "Spotlight/Public Profile monetization is eligibility/invite based "
+                        "with owner identity, tax and payment setup.",
+        "notes": "Usernames cannot be changed. Convert to a Public Profile for a brand "
+                 "presence; much setup is mobile-app only.",
+    },
+    "telegram": {
+        "label": "Telegram Channel", "entity": "channel", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "official_api_or_guided",
+        "human_steps": ["phone_verification", "sms_code", "channel_creation_confirm"],
+        "signup_url": "https://telegram.org/",
+        "monetization": "Channel ad revenue sharing needs a large subscriber base and an "
+                        "eligible country, paid via Telegram's system; not guaranteed.",
+        "notes": "Telegram accounts are phone-number based and created in the app; the "
+                 "channel username (t.me/...) is claimed after sign-in. A bot token for "
+                 "publishing stays in the environment, never in settings.",
+    },
+    "discord": {
+        "label": "Discord Server", "entity": "server", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "date_of_birth_entry", "email_code",
+                        "captcha", "identity_tax_payment"],
+        "signup_url": "https://discord.com/register",
+        "monetization": "Server Subscriptions need eligibility, an eligible country and owner "
+                        "identity/payment setup; most servers earn nothing directly.",
+        "notes": "Create the owner account first, then the server/community. Record the "
+                 "invite or vanity URL; bot tokens stay in the environment.",
+    },
+    "tumblr": {
+        "label": "Tumblr", "entity": "blog", "creation": "guided_browser",
+        "profile_api": "official_api", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "date_of_birth_entry", "captcha", "email_code"],
+        "signup_url": "https://www.tumblr.com/register",
+        "monetization": "Tips/Post+ style features are eligibility and country dependent; "
+                        "treat Tumblr mainly as discovery/community.",
+        "notes": "The blog name becomes the subdomain; claim it at sign-up.",
+    },
+    "medium": {
+        "label": "Medium", "entity": "publication", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["email_or_google_sign_in", "publication_creation_confirm",
+                        "identity_tax_payment"],
+        "signup_url": "https://medium.com/m/signin",
+        "monetization": "Partner Program needs an eligible country, membership rules and "
+                        "owner tax/payment setup; earnings depend on member reading time.",
+        "notes": "Sign in with the registered Gmail, claim the @username, then create a "
+                 "publication for the brand if wanted.",
+    },
+    "substack": {
+        "label": "Substack", "entity": "publication", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["email_code", "publication_creation_confirm", "identity_tax_payment"],
+        "signup_url": "https://substack.com/signup",
+        "monetization": "Paid subscriptions via Stripe (eligible country, owner identity/tax/"
+                        "bank); Substack takes a revenue share.",
+        "notes": "The publication subdomain is claimed at setup; import only subscriber lists "
+                 "you lawfully own with consent.",
+    },
+    "soundcloud": {
+        "label": "SoundCloud", "entity": "profile", "creation": "guided_browser",
+        "profile_api": "partial", "publishing": "official_api_or_guided",
+        "human_steps": ["secure_password_entry", "email_code", "captcha",
+                        "identity_tax_payment"],
+        "signup_url": "https://soundcloud.com/signup",
+        "monetization": "Premier monetization is eligibility based (original audio, rights, "
+                        "owner payment setup); upload only audio you own or licensed.",
+        "notes": "The permalink/handle is set in profile settings; narration/podcast audio "
+                 "fits documentary brands.",
+    },
+    "spotify_podcasters": {
+        "label": "Spotify for Podcasters", "entity": "podcast_show",
+        "creation": "guided_browser", "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["spotify_sign_in", "show_creation_confirm", "identity_tax_payment"],
+        "signup_url": "https://podcasters.spotify.com/",
+        "monetization": "Ads/subscriptions for shows are eligibility and country dependent; "
+                        "owner completes identity, tax and payment setup.",
+        "notes": "Sign in with a Spotify account (create one with the registered Gmail if "
+                 "needed), then create the show. Record the show URL; the generated handle "
+                 "is only a show-name slug candidate.",
+    },
+    "patreon": {
+        "label": "Patreon", "entity": "creator_page", "creation": "guided_browser",
+        "profile_api": "partial", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "email_code", "identity_tax_payment"],
+        "signup_url": "https://www.patreon.com/signup",
+        "monetization": "Memberships minus Patreon/payment fees; payout needs owner identity, "
+                        "tax forms and bank/payment details.",
+        "notes": "Claim the creator page URL, set tiers honestly, and launch only when "
+                 "member benefits are real.",
+    },
+    "kofi": {
+        "label": "Ko-fi", "entity": "creator_page", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "email_code", "identity_tax_payment"],
+        "signup_url": "https://ko-fi.com/account/register",
+        "monetization": "Tips/memberships/shop via the owner's Stripe or PayPal; fees and "
+                        "country availability apply.",
+        "notes": "Claim the page slug at sign-up and connect payout only as the owner.",
+    },
+    "linktree": {
+        "label": "Linktree", "entity": "link_page", "creation": "guided_browser",
+        "profile_api": "limited", "publishing": "guided",
+        "human_steps": ["secure_password_entry", "email_code", "captcha"],
+        "signup_url": "https://linktr.ee/register",
+        "monetization": "Commerce/affiliate features are eligibility based; mainly a hub "
+                        "linking every other profile.",
+        "notes": "Claim the username early; it becomes the single bio link everywhere else.",
+    },
+    "google_business": {
+        "label": "Google Business Profile", "entity": "business_profile",
+        "creation": "guided_browser", "profile_api": "partial",
+        "publishing": "official_api_or_guided",
+        "human_steps": ["google_sign_in", "phone_verification", "identity_verification"],
+        "signup_url": "https://business.google.com/create",
+        "monetization": "No direct payout; value is local search/Maps discovery for a real "
+                        "business or service area.",
+        "notes": "Only for a real business/location/service area that meets Google rules; "
+                 "verification (video/phone/postcard) is owner-only. Never create a fake "
+                 "listing. Record the Maps/profile URL; the handle is a local slug only.",
+    },
+})
+_ENTITY = {"youtube": "channel", "facebook": "page", "instagram": "profile",
+           "threads": "profile", "tiktok": "profile", "pinterest": "business_profile",
+           "x": "profile", "mastodon": "profile", "bluesky": "profile"}
+_MONETIZATION = {
+    "youtube": "Partner Program thresholds + review, then owner AdSense identity/tax/payment.",
+    "facebook": "Content Monetization is invite/eligibility based; owner identity/tax/payment.",
+    "instagram": "Gifts/subscriptions/badges are follower and country eligibility based.",
+    "threads": "No open direct payout program; funnel/community value.",
+    "tiktok": "Creator Rewards only in eligible countries with follower/view thresholds.",
+    "pinterest": "No general ad share; affiliate/brand traffic value.",
+    "x": "Ad revenue sharing needs Premium, verified followers and impression thresholds.",
+    "mastodon": "No platform payout; donations/funnel value.",
+    "bluesky": "No platform payout; funnel/community value.",
+}
+for _platform, _cap in CAPABILITIES.items():
+    _cap.setdefault("entity", _ENTITY.get(_platform, "profile"))
+    _cap.setdefault("monetization", _MONETIZATION.get(_platform, ""))
+    _cap["group"] = platform_group(_platform)
+
 _SECRET_KEY = re.compile(r"password|passwd|secret|token|api[_-]?key|private|credential|birth|dob", re.I)
 _EMAIL = re.compile(r"[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+")
 _ENV_NAME = re.compile(r"[A-Z][A-Z0-9_]{2,80}")
@@ -362,10 +639,11 @@ def deterministic_profile(settings: dict) -> dict:
     handles = pick_handles(settings)
     platforms = {}
     for platform in PLATFORMS:
-        bio_en = _clip(f"{settings['niche']} | {brand}.{host} "
+        # Brand + host first so short bio limits (TikTok/Linktree) keep the persona.
+        bio_en = _clip(f"{brand}.{host} {settings['niche']} | "
                        f"{'English documentaries, Arabic subtitles.' if 'ar' in settings['languages'] else ''}{catch}",
                        BIO_LIMITS[platform])
-        bio_ar = _clip(f"{settings['niche']} | {brand}.{host_ar} وثائقيات بالإنجليزية مع ترجمة عربية.",
+        bio_ar = _clip(f"{brand}.{host_ar} {settings['niche']} | وثائقيات بالإنجليزية مع ترجمة عربية.",
                        BIO_LIMITS[platform])
         platforms[platform] = {
             "display_name": _clip(brand, DISPLAY_LIMITS[platform]),
@@ -375,9 +653,11 @@ def deterministic_profile(settings: dict) -> dict:
                 f"{brand} explores {settings['niche']}.{host} "
                 f"Topics: {', '.join(pillars[:4])}.{catch}", 1000),
             "keywords": keywords,
-            "category": "Education" if platform in {"youtube", "facebook", "pinterest"} else "Creator",
+            "category": _CATEGORIES.get(platform, "Creator"),
+            "entity": CAPABILITIES[platform]["entity"],
+            "group": CAPABILITIES[platform]["group"],
             "profile_picture": {"size": "800x800", "prompt": _art_prompt(settings, "profile portrait")},
-            "banner": {"size": "2560x1440" if platform == "youtube" else "1500x500",
+            "banner": {"size": _BANNER_SIZES.get(platform, "1500x500"),
                        "prompt": _art_prompt(settings, "wide banner with safe margins")},
         }
     return {"source": "deterministic", "brand_name": brand, "pillars": pillars[:4],
@@ -511,6 +791,84 @@ _PLATFORM_TASKS: dict[str, list[tuple[str, str, str, str]]] = {
     ],
 }
 
+_PLATFORM_TASKS.update({
+    "rumble": [("channel_create", "Create the channel under the account and record its URL",
+                "أنشئ القناة تحت الحساب وسجّل رابطها", "guided"),
+               ("verification", "Complete channel verification for monetization if eligible",
+                "أكمل توثيق القناة للربح إن كنت مؤهلاً", "human")],
+    "dailymotion": [("channel_claim", "Claim channel name/handle and set channel category",
+                     "احجز اسم/معرّف القناة واضبط تصنيفها", "guided"),
+                    ("partner_check", "Check partner monetization eligibility",
+                     "تحقق من أهلية ربح الشركاء", "human")],
+    "vimeo": [("custom_url", "Set the custom profile URL/handle", "اضبط رابط/معرّف البروفايل المخصص", "guided"),
+              ("plan_check", "Review free upload limits before buying any plan",
+               "راجع حدود الرفع المجانية قبل شراء أي خطة", "human")],
+    "twitch": [("two_factor", "Enable 2FA and set stream title/category/tags",
+                "فعّل التحقق بخطوتين واضبط عنوان/تصنيف/وسوم البث", "guided"),
+               ("panels", "Add channel panels with schedule and cross-links",
+                "أضف لوحات القناة مع الجدول والروابط", "guided"),
+               ("affiliate_path", "Track Affiliate thresholds; owner does tax/payment when eligible",
+                "تابع عتبات الشريك؛ يكمل المالك الضرائب والدفع عند الأهلية", "human")],
+    "kick": [("two_factor", "Enable 2FA and set channel rules/moderation",
+              "فعّل التحقق بخطوتين واضبط قواعد/إشراف القناة", "guided"),
+             ("partner_path", "Check partner eligibility honestly; no viewbotting ever",
+              "تحقق من أهلية الشريك بصدق؛ لا مشاهدات وهمية أبدًا", "human")],
+    "linkedin": [("page_create", "Create the Page from the owner's real profile",
+                  "أنشئ الصفحة من حساب المالك الحقيقي", "human"),
+                 ("page_sections", "Complete About, website, industry and custom button",
+                  "أكمل نبذة والموقع والقطاع والزر المخصص", "guided")],
+    "reddit": [("username_final", "Choose the username carefully; it cannot be changed",
+                "اختر اسم المستخدم بعناية؛ لا يمكن تغييره", "human"),
+               ("community_rules", "Read each community's self-promo rules before posting",
+                "اقرأ قواعد الترويج الذاتي لكل مجتمع قبل النشر", "guided")],
+    "snapchat": [("public_profile", "Convert to a Public Profile for the brand",
+                  "حوّل إلى بروفايل عام للعلامة", "guided"),
+                 ("username_final", "Choose the username carefully; it cannot be changed",
+                  "اختر اسم المستخدم بعناية؛ لا يمكن تغييره", "human")],
+    "telegram": [("channel_create", "Create the public channel and claim t.me username",
+                  "أنشئ القناة العامة واحجز معرّف t.me", "human"),
+                 ("bot_publishing", "Optional: create a bot and keep its token in the environment",
+                  "اختياري: أنشئ بوتًا واحفظ رمزه في البيئة", "human")],
+    "discord": [("server_create", "Create the server, roles, rules and welcome channel",
+                 "أنشئ الخادم والأدوار والقواعد وقناة الترحيب", "guided"),
+                ("safety", "Set verification level, AutoMod and invite expiry",
+                 "اضبط مستوى التحقق والإشراف التلقائي وانتهاء الدعوات", "guided")],
+    "tumblr": [("blog_claim", "Claim the blog name/subdomain and theme",
+                "احجز اسم/نطاق المدونة والقالب", "guided")],
+    "medium": [("username_claim", "Claim the @username", "احجز معرّف @", "guided"),
+               ("publication_create", "Create the brand publication and about page",
+                "أنشئ منشور العلامة وصفحة التعريف", "guided"),
+               ("partner_check", "Check Partner Program country/payment eligibility",
+                "تحقق من أهلية بلد/دفع برنامج الشركاء", "human")],
+    "substack": [("publication_create", "Create the publication and claim the subdomain",
+                  "أنشئ النشرة واحجز النطاق الفرعي", "guided"),
+                 ("stripe_owner", "Owner connects Stripe for paid subscriptions when ready",
+                  "يربط المالك Stripe للاشتراكات المدفوعة عند الجاهزية", "human")],
+    "soundcloud": [("permalink", "Set the permalink/handle and profile links",
+                    "اضبط الرابط/المعرّف وروابط البروفايل", "guided"),
+                   ("rights", "Upload only owned/licensed audio; check Premier eligibility",
+                    "ارفع صوتًا مملوكًا/مرخصًا فقط؛ تحقق من أهلية Premier", "human")],
+    "spotify_podcasters": [("show_create", "Create the show with cover art and description",
+                            "أنشئ العرض مع الغلاف والوصف", "guided"),
+                           ("rss_check", "Confirm RSS/distribution and record the show URL",
+                            "أكد RSS/التوزيع وسجّل رابط العرض", "guided")],
+    "patreon": [("page_claim", "Claim the creator page URL and set honest tiers",
+                 "احجز رابط صفحة المنشئ واضبط مستويات صادقة", "guided"),
+                ("payout_owner", "Owner completes identity, tax and payout setup",
+                 "يكمل المالك الهوية والضرائب وإعداد الدفع", "human")],
+    "kofi": [("page_claim", "Claim the page slug and set goal/tip options",
+              "احجز معرّف الصفحة واضبط الهدف/الإكراميات", "guided"),
+             ("payout_owner", "Owner connects Stripe/PayPal payout",
+              "يربط المالك دفع Stripe/PayPal", "human")],
+    "linktree": [("links_add", "Add every brand profile link in priority order",
+                  "أضف روابط كل بروفايلات العلامة بترتيب الأولوية", "guided")],
+    "google_business": [("eligibility", "Confirm a real business/service area meets Google rules",
+                         "أكد أن عملًا/منطقة خدمة حقيقية تطابق قواعد Google", "human"),
+                        ("verification", "Owner completes Google verification (video/phone/postcard)",
+                         "يكمل المالك تحقق Google (فيديو/هاتف/بطاقة)", "human"),
+                        ("listing_complete", "Complete categories, hours, photos and description",
+                         "أكمل التصنيفات والساعات والصور والوصف", "guided")],
+})
 
 def development_plan(platform: str) -> list[dict]:
     if platform not in PLATFORMS:
@@ -524,7 +882,22 @@ _FORMATS = {
     "youtube": "long_form_or_short", "facebook": "reel_or_post", "instagram": "reel",
     "threads": "thread", "tiktok": "short_video", "pinterest": "pin",
     "x": "post", "mastodon": "post", "bluesky": "post",
+    "rumble": "long_form", "dailymotion": "long_form", "vimeo": "long_form",
+    "twitch": "live_stream", "kick": "live_stream", "linkedin": "post_or_article",
+    "reddit": "post", "snapchat": "spotlight_or_story", "telegram": "channel_post",
+    "discord": "announcement", "tumblr": "post", "medium": "article",
+    "substack": "newsletter", "soundcloud": "audio_track",
+    "spotify_podcasters": "podcast_episode", "patreon": "member_post",
+    "kofi": "support_post", "linktree": "link_update", "google_business": "business_post",
 }
+_CATEGORIES = {"youtube": "Education", "facebook": "Education", "pinterest": "Education",
+               "linkedin": "Media Production", "google_business": "Media Company",
+               "spotify_podcasters": "Education", "soundcloud": "Education",
+               "medium": "Education", "substack": "Education"}
+_BANNER_SIZES = {"youtube": "2560x1440", "twitch": "1200x480", "kick": "1920x480",
+                 "linkedin": "1128x191", "reddit": "1920x384", "discord": "960x540",
+                 "spotify_podcasters": "3000x3000", "soundcloud": "2480x520",
+                 "google_business": "1080x608"}
 
 
 def generate_calendar(settings: dict, profile: dict, *, start: date | None = None,
@@ -654,7 +1027,8 @@ class ProvisioningStore:
                 event["detail"] = json.loads(event["detail"] or "{}")
             except ValueError:
                 event["detail"] = {}
-        return {"platforms": platforms, "calendar": calendar, "audit": audit}
+        return {"platforms": platforms, "calendar": calendar, "audit": audit,
+                "summary": self.summary()}
 
     def get(self, platform: str) -> dict:
         board = self.board()
@@ -761,6 +1135,100 @@ class ProvisioningStore:
                 raise ProvisioningError(f"unknown task {task_key} for {platform}")
             self._audit(db, platform, "task_done" if done else "task_reopened", {"task_key": task_key})
         return self.get(platform)
+
+    # -- summary / export / import (secret-free) ---------------------------
+    def summary(self) -> dict:
+        with self.q.connect() as db:
+            accounts = [dict(r) for r in db.execute(
+                "SELECT platform,status,blocker_code,next_retry_at FROM provisioning_accounts")]
+        by_status: dict[str, int] = {}
+        by_group: dict[str, dict[str, int]] = {}
+        retries = []
+        for account in accounts:
+            by_status[account["status"]] = by_status.get(account["status"], 0) + 1
+            group = platform_group(account["platform"])
+            bucket = by_group.setdefault(group, {"total": 0, "ready": 0, "blocked": 0})
+            bucket["total"] += 1
+            if account["status"] == "ready":
+                bucket["ready"] += 1
+            if account["status"] in {"blocked", "failed"}:
+                bucket["blocked"] += 1
+            if account["next_retry_at"]:
+                retries.append({"platform": account["platform"],
+                                "next_retry_at": account["next_retry_at"],
+                                "blocker_code": account["blocker_code"]})
+        retries.sort(key=lambda row: row["next_retry_at"])
+        return {"total": len(accounts), "by_status": by_status, "by_group": by_group,
+                "ready": by_status.get("ready", 0),
+                "blocked": by_status.get("blocked", 0) + by_status.get("failed", 0),
+                "next_retries": retries}
+
+    def export_state(self, owner: str = "") -> dict:
+        """Portable provisioning state. Contains no passwords, keys or codes."""
+        board = self.board()
+        return {
+            "version": 1, "exported_at": _now().isoformat(),
+            "settings": self.load_settings(owner),
+            "accounts": [{
+                "platform": a["platform"], "status": a["status"], "handle": a["handle"],
+                "profile_url": a["profile_url"],
+                "existing_account": bool(a["existing_account"]),
+                "blocker_code": a["blocker_code"], "blocker_detail": a["blocker_detail"],
+                "attempt_count": a["attempt_count"], "next_retry_at": a["next_retry_at"],
+                "generated": a["generated"],
+                "tasks_done": [t["task_key"] for t in a["tasks"] if t["status"] == "done"],
+            } for a in board["platforms"]],
+            "calendar": board["calendar"],
+        }
+
+    def import_state(self, data: object, *, owner: str = "") -> dict:
+        """Restore an export. Secrets/DOB anywhere in the payload are rejected."""
+        if not isinstance(data, dict) or data.get("version") != 1:
+            raise ProvisioningError("import payload must be a version 1 provisioning export")
+        _reject_secrets(data, "import")
+        accounts = data.get("accounts", [])
+        if not isinstance(accounts, list) or len(accounts) > len(PLATFORMS):
+            raise ProvisioningError("import accounts must be a list of known platforms")
+        settings = validate_settings(data.get("settings", {}), owner=owner)
+        wanted = [a.get("platform") for a in accounts if isinstance(a, dict)]
+        if any(platform not in PLATFORMS for platform in wanted) \
+                or len(set(wanted)) != len(wanted):
+            raise ProvisioningError("import accounts contain unknown or duplicate platforms")
+        settings["enabled_platforms"] = [p for p in PLATFORMS
+                                         if p in set(settings["enabled_platforms"]) | set(wanted)]
+        self.save_settings(settings, owner=owner)
+        imported = 0
+        for account in accounts:
+            platform = account["platform"]
+            status = account.get("status", "not_started")
+            if status not in STATUSES:
+                raise ProvisioningError(f"unknown status for {platform}: {status}")
+            handle = str(account.get("handle", "") or "")
+            if handle:
+                self.record_identity(platform, handle,
+                                     str(account.get("profile_url", "") or ""),
+                                     existing=bool(account.get("existing_account")))
+            generated = account.get("generated")
+            with self.q.connect() as db:
+                db.execute(
+                    "UPDATE provisioning_accounts SET status=?,blocker_code=?,blocker_detail=?,"
+                    "attempt_count=?,next_retry_at=?,generated_json=COALESCE(?,generated_json),"
+                    "updated_at=CURRENT_TIMESTAMP WHERE platform=?",
+                    (status, str(account.get("blocker_code", ""))[:80],
+                     str(account.get("blocker_detail", ""))[:500],
+                     max(0, min(int(account.get("attempt_count", 0) or 0), 1000)),
+                     account.get("next_retry_at") or None,
+                     json.dumps(generated, ensure_ascii=False)[:20000]
+                     if isinstance(generated, dict) else None, platform))
+            for task_key in account.get("tasks_done", []) or []:
+                try:
+                    self.set_task(platform, str(task_key), True)
+                except ProvisioningError:
+                    continue  # task lists evolve; unknown keys are skipped, not fatal
+            imported += 1
+        with self.q.connect() as db:
+            self._audit(db, "all", "state_imported", {"accounts": imported})
+        return {"imported": imported, "summary": self.summary()}
 
     # -- generation ---------------------------------------------------------
     def generate(self, settings: dict, cfg: Settings | None = None, *,
