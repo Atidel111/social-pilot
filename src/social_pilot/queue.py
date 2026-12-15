@@ -72,6 +72,10 @@ CREATE TABLE IF NOT EXISTS provisioning_run_steps (
     detail TEXT NOT NULL DEFAULT '{}', created_at TEXT DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(run_id, sort)
 );
+CREATE TABLE IF NOT EXISTS owner_vault (
+    id INTEGER PRIMARY KEY CHECK(id=1), salt TEXT NOT NULL, ciphertext TEXT NOT NULL,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
 CREATE TABLE IF NOT EXISTS content_calendar (
     id INTEGER PRIMARY KEY, day_offset INTEGER NOT NULL, date TEXT NOT NULL,
     platform TEXT NOT NULL, format TEXT NOT NULL, pillar TEXT NOT NULL,
