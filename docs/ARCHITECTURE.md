@@ -168,8 +168,10 @@ operator configuration.
 
 `provisioning.py` adds operator settings (validated, secret-free; AI keys are
 environment-variable references and dates of birth are rejected), a capability
-matrix for YouTube, Facebook Pages, Instagram, Threads, TikTok, Pinterest, X,
-Mastodon and Bluesky, and SQLite tables `provisioning_accounts`,
+matrix for 28 platforms grouped as video/live/social/community/publishing/
+audio/monetization/business (each entry records the entity actually created —
+profile, Page, channel, server, publication, show or business profile — plus
+monetization eligibility notes), and SQLite tables `provisioning_accounts`,
 `provisioning_tasks`, `provisioning_audit` and `content_calendar`. Each platform
 moves through `not_started -> checking_existing ->
 needs_human_verification/creating -> profile_setup -> ready`, with `blocked` /
@@ -193,3 +195,10 @@ verification-code helper restricted to recent mail from official sender
 domains, operator-confirmed and transient. Soft blocks stop the run with the
 exact message and exponential retry backoff; existing accounts skip creation
 steps and are never duplicated.
+
+Registry completeness is enforced by `validate_registry()` (every platform must
+have handle/bio/display limits, capability metadata, checklist tasks, a calendar
+format, sender domains, a profile-URL template and runner checkpoints) and by
+tests that also require each platform in the EN/AR provisioning docs. The store
+adds a status/group/retry summary and secret-free export/import; the runner adds
+bulk start across enabled platforms without weakening per-run checkpoints.

@@ -1,6 +1,6 @@
 # Social Pilot
 
-A unified, self-hosted social publishing and platform-provisioning application for YouTube, Facebook Pages, Instagram, Threads, TikTok, Pinterest, X, Mastodon and Bluesky.
+A unified, self-hosted social publishing and platform-provisioning application. Provisioning covers 28 creator platforms (video, live, social, community, publishing, audio, monetization and business); publishing targets YouTube, Facebook Pages, TikTok, Mastodon and Bluesky.
 
 Social Pilot combines:
 
@@ -14,8 +14,9 @@ Social Pilot combines:
 - Bounded adaptive waits, visible-control discovery and page-state failure analysis
 - Local REST API endpoints for status, jobs, platform configuration and validation
 - Brand, niche, SEO and YouTube channel setup workflows
-- Settings-driven account provisioning board: AI/deterministic profile generation, existing-account
-  guard, human-verification checkpoints, development checklists and a 30-day cross-posting calendar
+- Settings-driven account provisioning board for 28 platforms: AI/deterministic profile generation,
+  existing-account guard, human-verification checkpoints, development checklists, search/filter/grouping,
+  bulk run start, secret-free export/import and a 30-day cross-posting calendar
 
 ## Start
 
@@ -84,7 +85,7 @@ MIT. The publishing engine and Chrome integration remain attributed to the upstr
 
 ## Platform provisioning
 
-Open **Provisioning** in the dashboard (or run `social-pilot provision list`)
+Open **Provisioning** in the dashboard (or run `social-pilot provision platforms` / `provision list`)
 to save operator settings — registered Gmail, brand, niche, languages, fixed
 persona, timezone, schedule, monetization goal, AI provider/model and enabled
 platforms — then generate per-platform handles, bios, artwork prompts,

@@ -23,8 +23,19 @@ from .gmail_imap import authorize as authorize_gmail
 from .mastodon import MastodonPublisher
 from .niche import NicheAnswers, choose_niche, proposal_dict
 from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
-from .provisioning import PLATFORMS, ProvisioningError, ProvisioningStore
-from .provisioning_runner import ProvisioningRunner, fetch_verification_code, make_driver
+from .provisioning import (
+    CAPABILITIES,
+    PLATFORM_GROUPS,
+    PLATFORMS,
+    ProvisioningError,
+    ProvisioningStore,
+)
+from .provisioning_runner import (
+    ProvisioningRunner,
+    fetch_verification_code,
+    make_driver,
+    validate_registry,
+)
 from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
@@ -159,6 +170,18 @@ def main(argv: list[str] | None = None) -> int:
     set_cmd.add_argument("path", help="JSON file; passwords/API keys/dates of birth are rejected")
     provision_subs.add_parser("generate", help="Generate profiles and the 30-day calendar")
     provision_subs.add_parser("calendar", help="Show the generated 30-day calendar as JSON")
+    platforms_cmd = provision_subs.add_parser(
+        "platforms", help="List every provisioning platform by group")
+    platforms_cmd.add_argument("--check", action="store_true",
+                               help="Fail if any platform is missing registry wiring")
+    provision_subs.add_parser("summary", help="Status counts, groups and upcoming retries")
+    provision_subs.add_parser("export", help="Print secret-free provisioning state as JSON")
+    import_cmd = provision_subs.add_parser(
+        "import", help="Import a provisioning export JSON file (secrets rejected)")
+    import_cmd.add_argument("path")
+    bulk_cmd = provision_subs.add_parser(
+        "bulk-start", help="Start/resume runs for all enabled platforms (checkpoints still pause)")
+    bulk_cmd.add_argument("--driver", choices=["manual", "extension"], default="manual")
     for name, help_text in (("mark-existing", "Record an existing account (never duplicate it)"),
                             ("record", "Record a newly created account")):
         cmd = provision_subs.add_parser(name, help=help_text)
@@ -265,6 +288,35 @@ def main(argv: list[str] | None = None) -> int:
                 elif args.provision_command == "calendar":
                     settings = store.load_settings(cfg.owner)
                     print(json.dumps(store.board(settings)["calendar"], ensure_ascii=False, indent=2))
+                elif args.provision_command == "platforms":
+                    problems = validate_registry()
+                    for group, members in PLATFORM_GROUPS.items():
+                        print(f"[{group}]")
+                        for platform in members:
+                            cap = CAPABILITIES[platform]
+                            print(f"  {platform}: {cap['label']} ({cap['entity']}) "
+                                  f"{cap['signup_url']}")
+                    print(f"total: {len(PLATFORMS)} platforms")
+                    if problems:
+                        parser.error("registry problems: " + "; ".join(problems))
+                    if args.check:
+                        print("registry check: ok")
+                elif args.provision_command == "summary":
+                    settings = store.load_settings(cfg.owner)
+                    store.ensure_platforms(settings)
+                    print(json.dumps(store.summary(), ensure_ascii=False, indent=2))
+                elif args.provision_command == "export":
+                    print(json.dumps(store.export_state(cfg.owner),
+                                     ensure_ascii=False, indent=2))
+                elif args.provision_command == "import":
+                    with open(args.path, encoding="utf-8") as source:
+                        result = store.import_state(json.load(source), owner=cfg.owner)
+                    print(json.dumps(result, ensure_ascii=False, indent=2))
+                elif args.provision_command == "bulk-start":
+                    settings = store.load_settings(cfg.owner)
+                    result = ProvisioningRunner(q, store).bulk_start(
+                        settings, driver=args.driver)
+                    print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
                 elif args.provision_command in {"mark-existing", "record"}:
                     store.ensure_platforms(store.load_settings(cfg.owner))
                     result = store.record_identity(

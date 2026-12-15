@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Expanded provisioning from 9 to 28 platforms: Rumble, Dailymotion, Vimeo, Twitch,
+  Kick, LinkedIn Page, Reddit, Snapchat, Telegram Channel, Discord Server, Tumblr,
+  Medium, Substack, SoundCloud, Spotify for Podcasters, Patreon, Ko-fi, Linktree and
+  Google Business Profile — each with handle/bio/display limits, entity type
+  (page/channel/server/publication/show), official sign-up URL, owner checkpoints,
+  Gmail code sender domains where applicable, development checklist, monetization
+  eligibility notes and EN/AR catalogue docs. Added dashboard search/filter/grouping,
+  status summary with upcoming retries, bulk run start, secret-free export/import,
+  `provision platforms|summary|export|import|bulk-start` CLI, matching API endpoints,
+  and registry-completeness validation with tests. Runner remains browser-assisted
+  with owner checkpoints; no CAPTCHA bypass, duplicates or plaintext passwords.
+
 - Added browser-assisted provisioning runner: per-platform ordered steps
   (check existing, open official sign-up, prefill non-secret brand fields,
   owner checkpoints, verify profile, profile setup) persisted in SQLite,

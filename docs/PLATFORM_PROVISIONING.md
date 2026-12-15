@@ -1,8 +1,7 @@
 # Platform provisioning
 
-Social Pilot can prepare and track a brand presence on YouTube, Facebook Pages,
-Instagram, Threads, TikTok, Pinterest, X, Mastodon and Bluesky from one set of
-operator settings. It does **not** unattended-create accounts, and it never
+Social Pilot can prepare and track a brand presence on 28 platforms (see the
+catalogue at the end) from one set of operator settings. It does **not** unattended-create accounts, and it never
 collects platform passwords.
 
 ## Why Gmail alone is not enough
@@ -180,3 +179,46 @@ POST /api/v1/provisioning/{platform}/code   {"confirm": true}
 
 `GET /api/v1/provisioning` and `GET /api/v1/provisioning/{platform}` include
 the latest run with its steps, current checkpoint and instructions.
+
+## Platform catalogue (28 platforms)
+
+Every platform below is wired through settings, profile generation,
+development checklist, browser-assisted runner, dashboard, API and CLI.
+`entity` is what actually gets created (a Page/channel/server/publication
+is not a second personal account). Monetization is always eligibility,
+review, country and owner identity/tax/payment dependent — never promised.
+
+| Platform | Group | Entity | Official sign-up | Owner checkpoints | Monetization |
+|---|---|---|---|---|---|
+| `youtube` YouTube | video | channel | https://www.youtube.com/create_channel | confirm, phone, identity | Partner Program thresholds + review, then owner AdSense identity/tax/payment. |
+| `tiktok` TikTok | video | profile | https://www.tiktok.com/signup | dob, password, email_code, captcha | Creator Rewards only in eligible countries with follower/view thresholds. |
+| `rumble` Rumble | video | channel | https://rumble.com/register.php | password, captcha, email_code, identity | Ad/licensing revenue after channel verification; identity, tax and payment setup by the owner; approval and rates are Rumble's decision. |
+| `dailymotion` Dailymotion | video | channel | https://www.dailymotion.com/register | password, captcha, email_code | Partner monetization is eligibility/review based; owner completes identity, tax and payment details. |
+| `vimeo` Vimeo | video | channel | https://vimeo.com/join | password, email_code | No general ad share; money comes from paid plans, rentals/OTT or client work. A paid plan purchase is always the owner's decision. |
+| `twitch` Twitch | live | channel | https://www.twitch.tv/signup | dob, password, captcha, email_code, phone | Affiliate/Partner programs have follower/viewer/stream thresholds, then owner identity, tax and payment setup. |
+| `kick` Kick | live | channel | https://kick.com/signup | password, captcha, email_code | Partner/affiliate revenue is eligibility based and paid only after owner identity, tax and payment setup. |
+| `facebook` Facebook Page | social | page | https://www.facebook.com/pages/create | confirm, identity | Content Monetization is invite/eligibility based; owner identity/tax/payment. |
+| `instagram` Instagram | social | profile | https://www.instagram.com/accounts/emailsignup/ | password, captcha, email_code | Gifts/subscriptions/badges are follower and country eligibility based. |
+| `threads` Threads | social | profile | https://www.threads.com/ | confirm | No open direct payout program; funnel/community value. |
+| `pinterest` Pinterest | social | business_profile | https://www.pinterest.com/business/create/ | dob, password | No general ad share; affiliate/brand traffic value. |
+| `x` X | social | profile | https://x.com/i/flow/signup | password, captcha, phone | Ad revenue sharing needs Premium, verified followers and impression thresholds. |
+| `snapchat` Snapchat | social | public_profile | https://accounts.snapchat.com/accounts/signup | dob, password, captcha, phone, sms_code | Spotlight/Public Profile monetization is eligibility/invite based with owner identity, tax and payment setup. |
+| `tumblr` Tumblr | social | blog | https://www.tumblr.com/register | dob, password, captcha, email_code | Tips/Post+ style features are eligibility and country dependent; treat Tumblr mainly as discovery/community. |
+| `mastodon` Mastodon | social | profile | https://joinmastodon.org/servers | confirm, password, email_code | No platform payout; donations/funnel value. |
+| `bluesky` Bluesky | social | profile | https://bsky.app/ | password, email_code | No platform payout; funnel/community value. |
+| `reddit` Reddit | community | profile | https://www.reddit.com/register/ | password, captcha, email_code | Contributor Program needs eligibility (country, karma, awards) and owner identity/payment setup; most communities forbid self-promo spam. |
+| `telegram` Telegram Channel | community | channel | https://telegram.org/ | phone, sms_code, confirm | Channel ad revenue sharing needs a large subscriber base and an eligible country, paid via Telegram's system; not guaranteed. |
+| `discord` Discord Server | community | server | https://discord.com/register | dob, password, captcha, email_code, confirm | Server Subscriptions need eligibility, an eligible country and owner identity/payment setup; most servers earn nothing directly. |
+| `medium` Medium | publishing | publication | https://medium.com/m/signin | confirm, email_code | Partner Program needs an eligible country, membership rules and owner tax/payment setup; earnings depend on member reading time. |
+| `substack` Substack | publishing | publication | https://substack.com/signup | email_code, confirm | Paid subscriptions via Stripe (eligible country, owner identity/tax/bank); Substack takes a revenue share. |
+| `soundcloud` SoundCloud | audio | profile | https://soundcloud.com/signup | password, captcha, email_code | Premier monetization is eligibility based (original audio, rights, owner payment setup); upload only audio you own or licensed. |
+| `spotify_podcasters` Spotify for Podcasters | audio | podcast_show | https://podcasters.spotify.com/ | confirm, email_code | Ads/subscriptions for shows are eligibility and country dependent; owner completes identity, tax and payment setup. |
+| `patreon` Patreon | monetization | creator_page | https://www.patreon.com/signup | password, email_code | Memberships minus Patreon/payment fees; payout needs owner identity, tax forms and bank/payment details. |
+| `kofi` Ko-fi | monetization | creator_page | https://ko-fi.com/account/register | password, email_code | Tips/memberships/shop via the owner's Stripe or PayPal; fees and country availability apply. |
+| `linkedin` LinkedIn Page | business | page | https://www.linkedin.com/company/setup/new/ | confirm, captcha | No general creator ad share; value is leads, newsletter reach and sponsored work. Page ads are paid by the owner, never auto-bought. |
+| `linktree` Linktree | business | link_page | https://linktr.ee/register | password, captcha, email_code | Commerce/affiliate features are eligibility based; mainly a hub linking every other profile. |
+| `google_business` Google Business Profile | business | business_profile | https://business.google.com/create | confirm, phone, identity | No direct payout; value is local search/Maps discovery for a real business or service area. |
+
+Gmail code fetching works only where the platform emails codes from official sender domains; Telegram (phone/app) and Mastodon (instance) codes are read by the owner. Discord invite URLs, Spotify show URLs and Google Business Maps URLs are recorded manually because they contain platform IDs, not handles.
+
+Dashboard improvements: search/filter by text, group and status; status summary with upcoming retry times; bulk-start runs for all enabled platforms (each run still pauses at its own checkpoints); secret-free JSON export/import of provisioning state. CLI: `provision platforms [--check]`, `provision summary`, `provision export`, `provision import <file>`, `provision bulk-start`. API: `GET /api/v1/provisioning/export`, `POST /api/v1/provisioning/import`, `POST /api/v1/provisioning/bulk-start`.
