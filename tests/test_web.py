@@ -17,7 +17,7 @@ CHANNEL = "UC" + "a" * 22
 PREVIEW = "f" * 64
 PROFILE = {"niche": "programming-basics", "audience": "طلاب بايثون", "interests": "Python", "language": "both",
            "style": "educational", "hours": "5", "name": "Private Name", "location": "Tunis",
-           "birthdate": "2000-12-12", "brand": "Studio North"}
+           "brand": "Studio North"}
 
 
 @pytest.fixture
@@ -154,9 +154,9 @@ def test_settings_start_preview_and_receipts(app, cfg, monkeypatch):
     q = Queue(cfg.home)
     assert post(c, "/start").location == "/settings"
     q.record("sample", "accepted", "1 job(s)", jobs=[{"platform": "youtube", "title": "<script>unsafe</script>"}])
-    assert post(c, "/settings", PROFILE | {"birthdate": "2000-02-31"}).status_code == 200
-    assert q.get_profile("web_inputs") is None
-    assert post(c, "/settings", PROFILE.copy()).location == "/dashboard"
+    # A submitted birthdate is ignored and never persisted.
+    assert post(c, "/settings", PROFILE | {"birthdate": "2000-12-12"}).location == "/dashboard"
+    assert "2000-12-12" not in q.get_profile("web_inputs")
     assert q.get_profile("web_inputs") and "Private Name" in q.get_profile("web_inputs")
     assert post(c, "/steps/youtube/1", {"done": "1"}).status_code == 302
     assert next(x for x in checklist(q) if x["platform"] == "youtube" and x["step_index"] == 1)["done"]
@@ -170,11 +170,11 @@ def test_settings_start_preview_and_receipts(app, cfg, monkeypatch):
     body = get(c, "/dashboard").data
     assert b"New description" in body and b"Approve and apply this preview" in body
     assert b"&lt;script&gt;unsafe&lt;/script&gt;" in body and b"1 job(s)" in body
-    assert b"Private Name" not in body and b"2000-12-12" not in body
+    assert b"Private Name" not in body
     kit = get(c, "/downloads/kit")
     assert kit.status_code == 200 and b"Studio North" in kit.data
     assert PROFILE["audience"].encode() in kit.data
-    assert b"Private Name" not in kit.data and b"2000-12-12" not in kit.data
+    assert b"Private Name" not in kit.data
     assets.assert_called_once_with(cfg)
     assert yt.call_count == 1 and not yt.call_args.kwargs
     assert post(c, "/youtube/approve", {"preview": "e" * 64}).status_code == 400

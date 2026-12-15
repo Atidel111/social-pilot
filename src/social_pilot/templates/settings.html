@@ -26,11 +26,10 @@
 </section>
 <section class="card">
  <h2>{{ t('Profile and public brand', 'الملف الشخصي والهوية العامة') }}</h2>
- <p>{{ t('Name and birth date stay in this local profile. The advisor may use your region. Only the separate public brand field names your channel.', 'الاسم وتاريخ الميلاد يبقيان في ملفك المحلي. قد يستخدم مستشار المجال منطقتك. اسم الهوية العامة هو الحقل الذي يحدّد اسم القناة.') }}</p>
+ <p>{{ t('Your name stays in this local profile and dates of birth are never stored. The advisor may use your region. Only the separate public brand field names your channel.', 'يبقى اسمك في ملفك المحلي ولا تُحفظ تواريخ الميلاد أبداً. قد يستخدم مستشار المجال منطقتك. اسم الهوية العامة هو الحقل الذي يحدّد اسم القناة.') }}</p>
  <div class="fields">
  <label>{{ t('Name (optional)', 'الاسم واللقب (اختياري)') }}<input name="name" maxlength="80" value="{{ values.name }}" autocomplete="name" dir="auto"></label>
  <label>{{ t('Region (optional)', 'المنطقة (اختياري)') }}<input name="location" maxlength="80" value="{{ values.location }}" placeholder="{{ t('Country or region only', 'الدولة أو المنطقة فقط') }}" dir="auto"></label>
- <label>{{ t('Birth date (optional)', 'تاريخ الميلاد (اختياري)') }}<input type="date" name="birthdate" min="1900-01-01" value="{{ values.birthdate }}"></label>
  <label>{{ t('Public brand name (optional)', 'اسم الهوية العامة (اختياري)') }}<input name="brand" maxlength="50" value="{{ values.brand }}" dir="auto"></label>
  </div>
 </section>

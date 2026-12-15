@@ -23,6 +23,8 @@ from .gmail_imap import authorize as authorize_gmail
 from .mastodon import MastodonPublisher
 from .niche import NicheAnswers, choose_niche, proposal_dict
 from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
+from .provisioning import PLATFORMS, ProvisioningError, ProvisioningStore
+from .provisioning_runner import ProvisioningRunner, fetch_verification_code, make_driver
 from .queue import Queue
 from .seo import apply_to_job, optimize
 from .setup_guide import checklist, mark_done, reset_platform
@@ -148,6 +150,49 @@ def main(argv: list[str] | None = None) -> int:
     seo_cmd.add_argument("--keywords", default="", help="Extra comma-separated keywords (primary first)")
     seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
                          help="Fill empty title/tags and replace the caption on this queued job")
+    provision_cmd = subs.add_parser(
+        "provision", help="Settings-driven account provisioning board (guided, human checkpoints)")
+    provision_subs = provision_cmd.add_subparsers(required=True, dest="provision_command")
+    provision_subs.add_parser("list", help="Show provisioning status for enabled platforms")
+    provision_subs.add_parser("settings", help="Show stored operator settings as JSON (no secrets)")
+    set_cmd = provision_subs.add_parser("set-settings", help="Save operator settings from a JSON file")
+    set_cmd.add_argument("path", help="JSON file; passwords/API keys/dates of birth are rejected")
+    provision_subs.add_parser("generate", help="Generate profiles and the 30-day calendar")
+    provision_subs.add_parser("calendar", help="Show the generated 30-day calendar as JSON")
+    for name, help_text in (("mark-existing", "Record an existing account (never duplicate it)"),
+                            ("record", "Record a newly created account")):
+        cmd = provision_subs.add_parser(name, help=help_text)
+        cmd.add_argument("platform", choices=PLATFORMS)
+        cmd.add_argument("handle")
+        cmd.add_argument("--url", default="")
+    retry_cmd = provision_subs.add_parser("retry", help="Retry a blocked/failed platform after backoff")
+    retry_cmd.add_argument("platform", choices=PLATFORMS)
+    retry_cmd.add_argument("--force", action="store_true", help="Ignore the scheduled backoff")
+    for name, help_text in (
+            ("run-start", "Start/resume browser-assisted provisioning for a platform"),
+            ("run-advance", "Execute the next provisioning step (pauses at human checkpoints)"),
+            ("run-pause", "Pause the active provisioning run"),
+            ("run-status", "Show the latest provisioning run and current step")):
+        cmd = provision_subs.add_parser(name, help=help_text)
+        cmd.add_argument("platform", choices=PLATFORMS)
+        if name in {"run-start", "run-advance"}:
+            cmd.add_argument("--driver", choices=["manual", "extension"], default="manual",
+                             help="manual = operator browser; extension = Chrome extension driver")
+    confirm_cmd = provision_subs.add_parser(
+        "run-confirm", help="Confirm a human checkpoint is done in the browser")
+    confirm_cmd.add_argument("platform", choices=PLATFORMS)
+    confirm_cmd.add_argument("--handle", default="")
+    confirm_cmd.add_argument("--url", default="")
+    confirm_cmd.add_argument("--existing", action="store_true", help="Record as existing account")
+    run_retry_cmd = provision_subs.add_parser("run-retry", help="Retry a blocked/failed run")
+    run_retry_cmd.add_argument("platform", choices=PLATFORMS)
+    run_retry_cmd.add_argument("--force", action="store_true")
+    run_retry_cmd.add_argument("--driver", choices=["manual", "extension"], default="manual")
+    code_cmd = provision_subs.add_parser(
+        "code", help="Fetch a recent Gmail verification code (official senders only, never stored)")
+    code_cmd.add_argument("platform", choices=PLATFORMS)
+    code_cmd.add_argument("--confirm", action="store_true",
+                          help="Required: confirm you want the code fetched and shown once")
     args = parser.parse_args(argv)
     if args.command == "doctor":
         if len(args.base_url) != len(args.model) or len(args.base_url) != len(args.api_key_env):
@@ -200,6 +245,83 @@ def main(argv: list[str] | None = None) -> int:
                 print("Marked done.")
             else:
                 print(f"Reset {reset_platform(q, args.platform)} step(s).")
+            return 0
+        if args.command == "provision":
+            store = ProvisioningStore(q)
+            try:
+                if args.provision_command == "set-settings":
+                    with open(args.path, encoding="utf-8") as source:
+                        settings = store.save_settings(json.load(source), owner=cfg.owner)
+                    print(json.dumps(settings, ensure_ascii=False, indent=2))
+                elif args.provision_command == "settings":
+                    print(json.dumps(store.load_settings(cfg.owner), ensure_ascii=False, indent=2))
+                elif args.provision_command == "generate":
+                    settings = store.load_settings(cfg.owner)
+                    result = store.generate(settings, cfg)
+                    print(json.dumps({"source": result["profile"]["source"],
+                                      "calendar_days": len(result["calendar"]),
+                                      "platforms": sorted(result["profile"]["platforms"])},
+                                     ensure_ascii=False, indent=2))
+                elif args.provision_command == "calendar":
+                    settings = store.load_settings(cfg.owner)
+                    print(json.dumps(store.board(settings)["calendar"], ensure_ascii=False, indent=2))
+                elif args.provision_command in {"mark-existing", "record"}:
+                    store.ensure_platforms(store.load_settings(cfg.owner))
+                    result = store.record_identity(
+                        args.platform, args.handle, args.url,
+                        existing=args.provision_command == "mark-existing")
+                    print(json.dumps({k: result[k] for k in
+                                      ("platform", "status", "handle", "profile_url", "existing_account")},
+                                     ensure_ascii=False, indent=2))
+                elif args.provision_command.startswith("run-") or args.provision_command == "code":
+                    settings = store.load_settings(cfg.owner)
+                    store.ensure_platforms(settings)
+                    runner = ProvisioningRunner(q, store)
+                    if args.provision_command == "code":
+                        if not args.confirm:
+                            parser.error("code requires --confirm (operator confirmation)")
+                        with GmailSource(cfg) as source:
+                            found = fetch_verification_code(
+                                source, args.platform, operator_confirmed=True)
+                        print(json.dumps(
+                            {"code": found.code, "sender": found.sender,
+                             "received_at": found.received_at, "expires_at": found.expires_at}
+                            if found else {"code": None}, ensure_ascii=False, indent=2))
+                    elif args.provision_command == "run-start":
+                        run = runner.start(args.platform, settings, driver=args.driver)
+                        print(json.dumps(run, ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "run-advance":
+                        run = runner.advance(args.platform, settings,
+                                             driver=make_driver(args.driver))
+                        print(json.dumps(run, ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "run-pause":
+                        print(json.dumps(runner.pause(args.platform),
+                                         ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "run-confirm":
+                        run = runner.confirm_checkpoint(args.platform, settings,
+                                                        handle=args.handle, profile_url=args.url,
+                                                        existing=args.existing)
+                        print(json.dumps(run, ensure_ascii=False, indent=2, default=str))
+                    elif args.provision_command == "run-retry":
+                        run = runner.retry(args.platform, settings, force=args.force,
+                                           driver=args.driver)
+                        print(json.dumps(run, ensure_ascii=False, indent=2, default=str))
+                    else:
+                        print(json.dumps(runner.latest_run(args.platform),
+                                         ensure_ascii=False, indent=2, default=str))
+                elif args.provision_command == "retry":
+                    store.ensure_platforms(store.load_settings(cfg.owner))
+                    result = store.retry(args.platform, force=args.force)
+                    print(f"{result['platform']}: {result['status']}")
+                else:
+                    settings = store.load_settings(cfg.owner)
+                    for account in store.board(settings)["platforms"]:
+                        done = sum(1 for task in account["tasks"] if task["status"] == "done")
+                        print(f"{account['platform']}: {account['status']} "
+                              f"handle=@{account['handle'] or '-'} tasks={done}/{len(account['tasks'])}"
+                              + (f" blocker={account['blocker_detail']}" if account["blocker_detail"] else ""))
+            except (ProvisioningError, ValueError, OSError) as exc:
+                parser.error(str(exc))
             return 0
         if args.command == "seo":
             platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]

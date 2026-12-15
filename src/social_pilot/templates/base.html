@@ -15,6 +15,7 @@
   {% if signed_in %}
     <a href="{{ url_for('dashboard') }}" {% if page not in ('settings', 'gmail') %}aria-current="page"{% endif %}>{{ t('Dashboard', 'لوحة التحكم') }}</a>
     <a href="{{ url_for('gmail_page') }}" {% if page == 'gmail' %}aria-current="page"{% endif %}>Gmail IMAP</a>
+    <a href="{{ url_for('provisioning') }}" {% if page == 'provisioning' %}aria-current="page"{% endif %}>{{ t('Provisioning', 'تهيئة المنصات') }}</a>
     <a href="{{ url_for('settings') }}" {% if page == 'settings' %}aria-current="page"{% endif %}>{{ t('Settings', 'الإعدادات') }}</a>
   {% endif %}
   <form method="post" action="{{ url_for('locale') }}">
@@ -26,7 +27,7 @@
 {% set notices = {
   'saved': t('Settings saved.', 'تم حفظ الإعدادات.'),
   'busy': t('Setup is already running. Wait for it to finish, then try again.', 'الإعداد قيد التشغيل. انتظر انتهاءه ثم أعد المحاولة.'),
-  'invalid': t('Check your niche, field lengths, birth date and weekly hours.', 'راجع المجال وطول الحقول وتاريخ الميلاد وعدد الساعات الأسبوعية.'),
+  'invalid': t('Check your niche, field lengths and weekly hours.', 'راجع المجال وطول الحقول وعدد الساعات الأسبوعية.'),
   'choose': t('Save a niche or interests before pressing Start.', 'احفظ مجالاً أو اهتمامات قبل الضغط على بدء.'),
   'imap_error': t('Gmail could not connect. Check the app password, account owner and IMAP access.', 'تعذر الاتصال بـ Gmail. تحقق من كلمة مرور التطبيق وحساب المالك وإمكانية الوصول إلى IMAP.'),
   'channel_error': t('YouTube could not confirm the operation. Check consent and channel settings.', 'تعذّر تأكيد العملية في YouTube. راجع الموافقة وإعدادات القناة.'),
@@ -34,7 +35,9 @@
   'account_added': t('Account saved. Sign in to that account in Chrome before publishing.', 'تم حفظ الحساب. سجّل الدخول إليه في Chrome قبل النشر.'),
   'account_removed': t('Account removed.', 'تم حذف الحساب.'),
   'account_duplicate': t('That platform account is already registered.', 'هذا الحساب مسجل مسبقاً لهذه المنصة.'),
-  'account_invalid': t('Check the platform, account name and account ID.', 'تحقق من المنصة واسم الحساب ومعرّفه.')
+  'account_invalid': t('Check the platform, account name and account ID.', 'تحقق من المنصة واسم الحساب ومعرّفه.'),
+  'provisioning_invalid': t('Check the provisioning settings, status transition, handle and profile URL. Secrets and birth dates are never stored.', 'راجع إعدادات التهيئة وانتقال الحالة والمعرّف ورابط البروفايل. لا تُحفظ الأسرار أو تواريخ الميلاد أبداً.'),
+  'provisioning_generated': t('Profiles and the 30-day calendar were generated.', 'تم توليد البروفايلات وتقويم 30 يوماً.')
 } %}
 <main id="main" class="shell">
   {% for message in get_flashed_messages() %}<p class="notice" role="status">{{ notices.get(message, '') }}</p>{% endfor %}
