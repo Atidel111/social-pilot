@@ -9,7 +9,7 @@ import re
 import secrets
 import sqlite3
 from dataclasses import replace
-from datetime import date, timedelta
+from datetime import timedelta
 from io import BytesIO
 from threading import Event, Thread
 
@@ -28,6 +28,8 @@ from .intelligence import analyze_page, rank_controls
 from .mastodon import validate_job as validate_mastodon_job
 from .niche import CATALOG, NicheAnswers, catalog_proposal, choose_niche
 from .onboarding import load_niche, onboard
+from .provisioning import PLATFORMS, ProvisioningError, ProvisioningStore, validate_settings
+from .provisioning_runner import ProvisioningRunner, fetch_verification_code, make_driver
 from .queue import Queue
 from .setup_guide import STEPS, checklist, set_step
 from .vpn import VPNError, ensure_vpn, monitor_vpn
@@ -40,7 +42,7 @@ FILES = {
     "banner": ("brand/assets/banner.png", "image/png"),
 }
 DEFAULTS = {"niche": "", "audience": "", "interests": "", "language": "ar", "style": "educational", "hours": 5,
-            "name": "", "location": "", "birthdate": "", "brand": ""}
+            "name": "", "location": "", "brand": ""}
 
 
 def read_json(q: Queue, key: str, fallback: dict) -> dict:
@@ -153,8 +155,8 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
     @app.post("/language")
     def locale():
         session["lang"] = "ar" if request.form.get("lang") == "ar" else "en"
-        if session.get("owner") == cfg.owner and request.form.get("page") == "settings":
-            return redirect(url_for("settings"))
+        if session.get("owner") == cfg.owner and request.form.get("page") in {"settings", "provisioning"}:
+            return redirect(url_for(request.form["page"]))
         return redirect(url_for("home"))
 
     @app.post("/connect")
@@ -242,7 +244,7 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
         current = read_json(q, "web_inputs", DEFAULTS)
         if request.method == "POST":
             limits = {"niche": 50, "audience": 160, "interests": 250, "language": 5, "style": 20, "hours": 3,
-                      "name": 80, "location": 80, "birthdate": 10, "brand": 50}
+                      "name": 80, "location": 80, "brand": 50}
             values = {key: request.form.get(key, "").strip() for key in limits}
             try:
                 if any(len(value) > limits[key] or any(ord(c) < 32 for c in value) for key, value in values.items()):
@@ -255,15 +257,11 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 hours = int(values["hours"])
                 if not 1 <= hours <= 168:
                     raise ValueError
-                dob = values["birthdate"]
-                if dob and (not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", dob)
-                            or not date(1900, 1, 1) <= date.fromisoformat(dob) <= date.today()):
-                    raise ValueError
                 values["hours"] = hours
                 with lock():
                     prior = read_json(q, "web_inputs", DEFAULTS)
                     write_json(q, "web_inputs", values)
-                    if any(values[k] != prior[k] for k in values if k not in {"name", "birthdate"}):
+                    if any(values[k] != prior.get(k) for k in values if k != "name"):
                         write_json(q, "web_preview", {})
                         write_json(q, "web_run", {"state": "changed"})
                 flash("saved")
@@ -274,6 +272,210 @@ def create_app(cfg: Settings, port: int = 7860, *, secret: str | None = None) ->
                 flash("busy")
             current = values
         return render_template("settings.html", page="settings", catalog=CATALOG, values=current)
+
+
+    store = ProvisioningStore(q)
+    runner = ProvisioningRunner(q, store)
+
+    def provisioning_settings_from_form() -> dict:
+        form = request.form
+        return {
+            "gmail": cfg.owner,
+            "brand_name": form.get("brand_name", ""), "brand_hint": form.get("brand_hint", ""),
+            "niche": form.get("niche", ""), "audience": form.get("audience", ""),
+            "languages": [x.strip() for x in form.get("languages", "en,ar").split(",") if x.strip()],
+            "persona": {"name": form.get("persona_name", ""),
+                        "description": form.get("persona_description", ""),
+                        "voice": form.get("persona_voice", ""),
+                        "catchphrase": form.get("persona_catchphrase", "")},
+            "timezone": form.get("timezone", "Africa/Tunis"),
+            "schedule": {"long_form_day": form.get("long_form_day", "fri"),
+                         "long_form_time": form.get("long_form_time", "17:00"),
+                         "short_days": form.getlist("short_days") or ["tue", "sat"],
+                         "short_time": form.get("short_time", "18:30"),
+                         "posts_per_week": int(form.get("posts_per_week", "5") or 5)},
+            "monetization": {"goal": form.get("money_goal", ""),
+                             "monthly_target": float(form.get("monthly_target", "0") or 0),
+                             "currency": form.get("currency", "USD")},
+            "ai": {"provider": form.get("ai_provider", "none"), "model": form.get("ai_model", ""),
+                   "secret_ref": form.get("ai_secret_ref", "SOCIAL_PILOT_LLM_API_KEY"),
+                   "base_url": form.get("ai_base_url", "https://api.openai.com/v1")},
+            "enabled_platforms": form.getlist("enabled_platforms") or list(PLATFORMS),
+        }
+
+    def provisioning_action(platform: str, data: dict) -> dict:
+        action = str(data.get("action", ""))
+        if action == "transition":
+            return store.transition(platform, str(data.get("status", "")),
+                                    blocker_code=str(data.get("blocker_code", ""))[:80],
+                                    blocker_detail=str(data.get("blocker_detail", ""))[:500])
+        if action in {"mark_existing", "record_identity"}:
+            return store.record_identity(platform, str(data.get("handle", "")),
+                                         str(data.get("profile_url", "")),
+                                         existing=action == "mark_existing")
+        if action == "confirm_human":
+            return store.confirm_human_step(platform, str(data.get("task_key", "human_verification")),
+                                            next_status=str(data.get("next_status", "creating")))
+        if action == "retry":
+            return store.retry(platform, force=bool(data.get("force")))
+        if action == "task":
+            return store.set_task(platform, str(data.get("task_key", "")),
+                                  bool(data.get("done")) and str(data.get("done")) != "0")
+        settings = store.load_settings(cfg.owner)
+        if action == "run_start":
+            return {"run": runner.start(platform, settings,
+                                        driver=str(data.get("driver", "manual")))}
+        if action == "run_advance":
+            driver_name = str(data.get("driver", "") or "")
+            return {"run": runner.advance(platform, settings,
+                                          driver=make_driver(driver_name) if driver_name else None)}
+        if action == "run_pause":
+            return {"run": runner.pause(platform)}
+        if action == "run_confirm":
+            return {"run": runner.confirm_checkpoint(
+                platform, settings, handle=str(data.get("handle", "")),
+                profile_url=str(data.get("profile_url", "")),
+                existing=bool(data.get("existing")) and str(data.get("existing")) != "0")}
+        if action == "run_retry":
+            return {"run": runner.retry(platform, settings,
+                                        force=bool(data.get("force")) and str(data.get("force")) != "0",
+                                        driver=str(data.get("driver", "manual")))}
+        raise ProvisioningError(f"unknown action: {action}")
+
+    @app.get("/provisioning")
+    def provisioning():
+        settings = store.load_settings(cfg.owner)
+        return render_template("provisioning.html", page="provisioning", owner=cfg.owner,
+                               settings=settings, board=store.board(settings), platforms=PLATFORMS,
+                               runs={p: runner.latest_run(p) for p in PLATFORMS})
+
+    @app.post("/provisioning/settings")
+    def provisioning_save_settings():
+        try:
+            with lock():
+                store.save_settings(provisioning_settings_from_form(), owner=cfg.owner)
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning"))
+
+    @app.post("/provisioning/generate")
+    def provisioning_generate():
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                store.generate(settings, cfg)
+            flash("provisioning_generated")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning"))
+
+    @app.post("/provisioning/<platform>/action")
+    def provisioning_platform_action(platform: str):
+        if platform not in PLATFORMS:
+            abort(404)
+        try:
+            with lock():
+                store.ensure_platforms(store.load_settings(cfg.owner))
+                provisioning_action(platform, request.form.to_dict())
+            flash("saved")
+        except (ProvisioningError, ValueError):
+            flash("provisioning_invalid")
+        except Timeout:
+            flash("busy")
+        return redirect(url_for("provisioning", _anchor=f"platform-{platform}"))
+
+    @app.route("/api/v1/platform-settings", methods=["GET", "PUT"])
+    def api_platform_settings():
+        if request.method == "GET":
+            return jsonify({"settings": store.load_settings(cfg.owner)})
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON settings object required"}), 400
+        try:
+            with lock():
+                settings = store.save_settings(body.get("settings", body), owner=cfg.owner)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"settings": settings})
+
+    @app.get("/api/v1/provisioning")
+    def api_provisioning():
+        settings = store.load_settings(cfg.owner)
+        return jsonify({"settings": settings, **store.board(settings),
+                        "runs": {p: runner.latest_run(p) for p in PLATFORMS}})
+
+    @app.get("/api/v1/provisioning/<platform>")
+    def api_provisioning_platform(platform: str):
+        if platform not in PLATFORMS:
+            return jsonify({"error": "unknown platform"}), 404
+        store.ensure_platforms(store.load_settings(cfg.owner))
+        try:
+            return jsonify({"platform": store.get(platform), "run": runner.latest_run(platform)})
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 404
+
+    @app.post("/api/v1/provisioning/generate")
+    def api_provisioning_generate():
+        try:
+            with lock():
+                settings = store.load_settings(cfg.owner)
+                validate_settings(settings, owner=cfg.owner)
+                result = store.generate(settings, cfg)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify(result)
+
+    @app.post("/api/v1/provisioning/<platform>/action")
+    def api_provisioning_action(platform: str):
+        if platform not in PLATFORMS:
+            return jsonify({"error": "unknown platform"}), 404
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "JSON action object required"}), 400
+        try:
+            with lock():
+                store.ensure_platforms(store.load_settings(cfg.owner))
+                result = provisioning_action(platform, body)
+        except Timeout:
+            return jsonify({"error": "setup is busy"}), 409
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        return jsonify({"platform": result})
+
+    @app.post("/api/v1/provisioning/<platform>/code")
+    def api_provisioning_code(platform: str):
+        """One-time Gmail code fetch; requires explicit operator confirmation.
+
+        The code is returned once to the signed-in owner and never stored,
+        logged or audited.
+        """
+        if platform not in PLATFORMS:
+            return jsonify({"error": "unknown platform"}), 404
+        body = request.get_json(silent=True) or {}
+        if body.get("confirm") is not True:
+            return jsonify({"error": "operator confirmation required: {\"confirm\": true}"}), 400
+        try:
+            with GmailSource(cfg) as source:
+                found = fetch_verification_code(source, platform, operator_confirmed=True)
+        except ProvisioningError as exc:
+            return jsonify({"error": str(exc)}), 400
+        except Exception as exc:
+            message, status = gmail_page_error(exc)
+            return jsonify({"error": message}), status
+        if found is None:
+            return jsonify({"code": None, "detail": "no recent code from official sender domains"})
+        return jsonify({"code": found.code, "sender": found.sender,
+                        "received_at": found.received_at, "expires_at": found.expires_at})
 
     @app.post("/accounts")
     def add_account():

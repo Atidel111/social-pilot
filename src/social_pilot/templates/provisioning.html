@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% block title %}{{ t('Platform provisioning', 'تهيئة المنصات') }} | Social Pilot{% endblock %}
+{% block content %}
+<p class="eyebrow">{{ t('ACCOUNT PROVISIONING', 'تهيئة الحسابات') }}</p>
+<h1>{{ t('Create and develop every profile', 'أنشئ وطوّر كل بروفايل') }}</h1>
+<p class="lead">{{ t('Social Pilot prepares the identity, handles, bios, checklists and 30-day calendar from your settings. Account creation itself pauses at owner-only checkpoints: secure password entry, CAPTCHA, verification codes, phone, identity, tax and payment. Gmail alone cannot unattended-create accounts on most platforms, and existing accounts are reused instead of duplicated.',
+'تجهّز المنصة الهوية والمعرّفات والنبذات وقوائم الإعداد وتقويم 30 يوماً من إعداداتك. إنشاء الحساب نفسه يتوقف عند نقاط المالك فقط: كلمة المرور الآمنة وCAPTCHA ورموز التحقق والهاتف والهوية والضرائب والدفع. لا يستطيع Gmail وحده إنشاء حسابات دون مراقبة على أغلب المنصات، والحسابات الموجودة تُعاد استخدامها بدل تكرارها.') }}</p>
+
+<section class="card block">
+ <h2>{{ t('Operator settings', 'إعدادات المشغّل') }}</h2>
+ <p class="small">{{ t('Passwords, API keys and dates of birth are never stored here. AI keys stay in environment variables; only the variable name is saved.',
+ 'لا تُحفظ هنا كلمات المرور أو مفاتيح API أو تواريخ الميلاد. تبقى مفاتيح الذكاء الاصطناعي في متغيرات البيئة؛ يُحفظ اسم المتغير فقط.') }}</p>
+ <form method="post" action="{{ url_for('provisioning_save_settings') }}" class="settings-form">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="fields">
+   <label>Gmail <input value="{{ owner }}" readonly dir="ltr"></label>
+   <label>{{ t('Brand name', 'اسم العلامة') }} <input name="brand_name" maxlength="80" value="{{ settings.brand_name }}" dir="auto" required></label>
+   <label>{{ t('Brand hint', 'كلمة مساعدة للعلامة') }} <input name="brand_hint" maxlength="80" value="{{ settings.brand_hint }}" dir="auto"></label>
+   <label>{{ t('Niche', 'المجال') }} <input name="niche" maxlength="160" value="{{ settings.niche }}" dir="auto" required></label>
+   <label>{{ t('Audience', 'الجمهور') }} <input name="audience" maxlength="240" value="{{ settings.audience }}" dir="auto"></label>
+   <label>{{ t('Languages (comma codes)', 'اللغات (رموز مفصولة بفواصل)') }} <input name="languages" value="{{ settings.languages|join(',') }}" dir="ltr"></label>
+   <label>{{ t('Timezone', 'المنطقة الزمنية') }} <input name="timezone" value="{{ settings.timezone }}" dir="ltr"></label>
+   <label>{{ t('Persona name', 'اسم الشخصية') }} <input name="persona_name" maxlength="300" value="{{ settings.persona.name }}" dir="auto"></label>
+   <label class="wide">{{ t('Persona description', 'وصف الشخصية') }} <input name="persona_description" maxlength="300" value="{{ settings.persona.description }}" dir="auto"></label>
+   <label>{{ t('Persona voice', 'صوت الشخصية') }} <input name="persona_voice" maxlength="300" value="{{ settings.persona.voice }}" dir="auto"></label>
+   <label>{{ t('Catchphrase', 'العبارة الثابتة') }} <input name="persona_catchphrase" maxlength="300" value="{{ settings.persona.catchphrase }}" dir="auto"></label>
+   <label>{{ t('Long-form day', 'يوم الفيديو الطويل') }}
+    <select name="long_form_day">{% for day in ['mon','tue','wed','thu','fri','sat','sun'] %}<option value="{{ day }}" {% if settings.schedule.long_form_day == day %}selected{% endif %}>{{ day }}</option>{% endfor %}</select></label>
+   <label>{{ t('Long-form time', 'وقت الفيديو الطويل') }} <input type="time" name="long_form_time" value="{{ settings.schedule.long_form_time }}"></label>
+   <label>{{ t('Short time', 'وقت المقاطع القصيرة') }} <input type="time" name="short_time" value="{{ settings.schedule.short_time }}"></label>
+   <label>{{ t('Posts per week', 'منشورات أسبوعياً') }} <input type="number" name="posts_per_week" min="1" max="35" value="{{ settings.schedule.posts_per_week }}"></label>
+   <label>{{ t('Monetization goal', 'هدف الربح') }} <input name="money_goal" maxlength="200" value="{{ settings.monetization.goal }}" dir="auto"></label>
+   <label>{{ t('Monthly target', 'الهدف الشهري') }} <input type="number" name="monthly_target" min="0" step="any" value="{{ settings.monetization.monthly_target }}"></label>
+   <label>{{ t('Currency', 'العملة') }} <input name="currency" maxlength="3" value="{{ settings.monetization.currency }}" dir="ltr"></label>
+   <label>{{ t('AI provider', 'مزوّد الذكاء الاصطناعي') }}
+    <select name="ai_provider"><option value="none" {% if settings.ai.provider == 'none' %}selected{% endif %}>none (deterministic)</option>
+    <option value="openai-compatible" {% if settings.ai.provider == 'openai-compatible' %}selected{% endif %}>openai-compatible</option></select></label>
+   <label>{{ t('AI model', 'نموذج الذكاء الاصطناعي') }} <input name="ai_model" maxlength="100" value="{{ settings.ai.model }}" dir="ltr"></label>
+   <label>{{ t('AI key env variable', 'متغير بيئة مفتاح الذكاء الاصطناعي') }} <input name="ai_secret_ref" value="{{ settings.ai.secret_ref }}" dir="ltr"></label>
+   <label>{{ t('AI base URL', 'رابط قاعدة الذكاء الاصطناعي') }} <input name="ai_base_url" value="{{ settings.ai.base_url }}" dir="ltr"></label>
+  </div>
+  <fieldset><legend>{{ t('Short days', 'أيام المقاطع القصيرة') }}</legend>
+   {% for day in ['mon','tue','wed','thu','fri','sat','sun'] %}<label><input type="checkbox" name="short_days" value="{{ day }}" {% if day in settings.schedule.short_days %}checked{% endif %}> {{ day }}</label>{% endfor %}
+  </fieldset>
+  <fieldset><legend>{{ t('Enabled platforms', 'المنصات المفعلة') }}</legend>
+   {% for platform in platforms %}<label><input type="checkbox" name="enabled_platforms" value="{{ platform }}" {% if platform in settings.enabled_platforms %}checked{% endif %}> {{ platform }}</label>{% endfor %}
+  </fieldset>
+  <button class="primary">{{ t('Save settings', 'حفظ الإعدادات') }}</button>
+ </form>
+ <form method="post" action="{{ url_for('provisioning_generate') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <button class="secondary">{{ t('Generate profiles + 30-day calendar', 'ولّد البروفايلات وتقويم 30 يوماً') }}</button>
+ </form>
+</section>
+
+<section class="block">
+ <h2>{{ t('Provisioning board', 'لوحة التهيئة') }}</h2>
+ <div class="checklist-grid">
+ {% for account in board.platforms %}
+  <article class="card" id="platform-{{ account.platform }}">
+   <h3>{{ account.capability.label }} <span class="pill">{{ account.status }}</span></h3>
+   <p class="small">{{ account.capability.notes }}</p>
+   <p class="small">{{ t('Creation', 'الإنشاء') }}: {{ account.capability.creation }} ·
+      {{ t('Profile API', 'API البروفايل') }}: {{ account.capability.profile_api }} ·
+      {{ t('Publishing', 'النشر') }}: {{ account.capability.publishing }}</p>
+   <p class="small">{{ t('Owner-only steps', 'خطوات المالك فقط') }}: {{ account.capability.human_steps|join(', ') }}</p>
+   {% if account.handle %}<p><bdi>@{{ account.handle }}</bdi>{% if account.existing_account %} · {{ t('existing account reused', 'حساب موجود أعيد استخدامه') }}{% endif %}</p>{% endif %}
+   {% if account.profile_url %}<p><a href="{{ account.profile_url }}" rel="noreferrer">{{ account.profile_url }}</a></p>{% endif %}
+   {% if account.blocker_detail %}<p class="notice">{{ account.blocker_code }} — {{ account.blocker_detail }}</p>{% endif %}
+   {% if account.next_retry_at %}<p class="small">{{ t('Retry after', 'إعادة المحاولة بعد') }} <bdi>{{ account.next_retry_at }}</bdi></p>{% endif %}
+   {% if account.generated %}
+    <details><summary>{{ t('Generated profile', 'البروفايل المولد') }}</summary>
+     <p><b>{{ account.generated.display_name }}</b> · <bdi>@{{ account.generated.handle }}</bdi>
+        <span class="small">({{ account.generated.candidates|join(', ') }})</span></p>
+     <p dir="auto">{{ account.generated.bio_en }}</p>
+     <p dir="auto">{{ account.generated.bio_ar }}</p>
+     <p class="small">{{ account.generated.keywords|join(', ') }}</p>
+     <p class="small">{{ account.generated.profile_picture.size }} · {{ account.generated.profile_picture.prompt }}</p>
+     <p class="small">{{ account.generated.banner.size }} · {{ account.generated.banner.prompt }}</p>
+    </details>
+   {% endif %}
+   <p><a href="{{ account.capability.signup_url }}" rel="noreferrer">{{ t('Open official sign-up/setup', 'افتح التسجيل/الإعداد الرسمي') }}</a></p>
+   {% set run = runs.get(account.platform) %}
+   <div class="run-box">
+    <h4>{{ t('Automatic provisioning run', 'تشغيل التهيئة التلقائي') }}</h4>
+    <p class="small">{{ t('Prefill and profile setup are automated; the run pauses only for password, CAPTCHA, code, phone or identity checkpoints in your browser.',
+    'الملء المسبق وإعداد البروفايل تلقائيان؛ يتوقف التشغيل فقط عند كلمة المرور أو CAPTCHA أو الرمز أو الهاتف أو الهوية في متصفحك.') }}</p>
+    {% if run %}
+     <p><span class="pill">{{ run.status }}</span> <span class="pill">{{ run.driver }}</span>
+     {% if run.current %} · {{ t(run.current.title_en, run.current.title_ar) }}{% endif %}</p>
+     {% if run.checkpoint %}<p class="notice">{{ run.checkpoint }} — {{ t(run.instruction_en, run.instruction_ar) }}</p>{% endif %}
+     {% if run.blocker_detail %}<p class="notice">{{ run.blocker_code }} — {{ run.blocker_detail }}</p>{% endif %}
+     <ol class="steps">{% for step in run.steps %}
+      <li><span>{{ '✓' if step.status == 'done' else '…' if step.status in ['running','paused'] else '!' if step.status in ['blocked','failed'] else '' }}
+      {{ t(step.title_en, step.title_ar) }} <span class="pill">{{ step.status }}</span></span></li>{% endfor %}</ol>
+    {% endif %}
+    <form method="post" action="{{ url_for('provisioning_platform_action', platform=account.platform) }}">
+     <input type="hidden" name="csrf" value="{{ csrf }}">
+     <label>{{ t('Driver', 'السائق') }}
+      <select name="driver"><option value="manual">manual</option><option value="extension">extension (Chrome)</option></select></label>
+     <button name="action" value="run_start">{{ t('Start run', 'ابدأ التشغيل') }}</button>
+     <button name="action" value="run_advance">{{ t('Advance step', 'نفّذ الخطوة التالية') }}</button>
+     <button name="action" value="run_pause">{{ t('Pause', 'أوقف مؤقتًا') }}</button>
+     <button name="action" value="run_retry">{{ t('Retry run', 'أعد محاولة التشغيل') }}</button>
+    </form>
+    <form method="post" action="{{ url_for('provisioning_platform_action', platform=account.platform) }}">
+     <input type="hidden" name="csrf" value="{{ csrf }}">
+     <label>{{ t('Final handle', 'المعرّف النهائي') }} <input name="handle" dir="ltr"></label>
+     <label>{{ t('Final profile URL', 'رابط البروفايل النهائي') }} <input name="profile_url" dir="ltr"></label>
+     <label><input type="checkbox" name="existing" value="1"> {{ t('Existing account', 'حساب موجود') }}</label>
+     <button name="action" value="run_confirm">{{ t('Checkpoint done — resume', 'اكتملت نقطة التحقق — استأنف') }}</button>
+    </form>
+   </div>
+   <form method="post" action="{{ url_for('provisioning_platform_action', platform=account.platform) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('Handle', 'المعرّف') }} <input name="handle" value="{{ account.handle }}" dir="ltr"></label>
+    <label>{{ t('Profile URL', 'رابط البروفايل') }} <input name="profile_url" value="{{ account.profile_url }}" dir="ltr"></label>
+    <button name="action" value="mark_existing">{{ t('Record existing account', 'سجّل حساباً موجوداً') }}</button>
+    <button name="action" value="record_identity">{{ t('Record created account', 'سجّل حساباً منشأً') }}</button>
+   </form>
+   <form method="post" action="{{ url_for('provisioning_platform_action', platform=account.platform) }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>{{ t('Status', 'الحالة') }}
+     <select name="status">{% for status in ['checking_existing','needs_human_verification','creating','profile_setup','ready','blocked','failed','not_started'] %}<option value="{{ status }}">{{ status }}</option>{% endfor %}</select></label>
+    <label>{{ t('Blocker detail', 'تفاصيل العائق') }} <input name="blocker_detail" maxlength="500"></label>
+    <button name="action" value="transition">{{ t('Update status', 'حدّث الحالة') }}</button>
+    <button name="action" value="confirm_human">{{ t('Human step done', 'اكتملت خطوة المالك') }}</button>
+    <button name="action" value="retry">{{ t('Retry', 'أعد المحاولة') }}</button>
+   </form>
+   <ol class="steps">
+   {% for task in account.tasks %}
+    <li>
+     <form method="post" action="{{ url_for('provisioning_platform_action', platform=account.platform) }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="action" value="task">
+      <input type="hidden" name="task_key" value="{{ task.task_key }}">
+      <button type="submit" class="check" name="done" value="{{ '0' if task.status == 'done' else '1' }}"
+              aria-label="{{ task.title_en }}">{{ '✓' if task.status == 'done' else '' }}</button>
+     </form>
+     <span>{{ t(task.title_en, task.title_ar) }} <span class="pill">{{ task.mode }}</span></span>
+    </li>
+   {% endfor %}
+   </ol>
+  </article>
+ {% endfor %}
+ </div>
+</section>
+
+{% if board.calendar %}
+<section class="card block">
+ <h2>{{ t('30-day cross-posting calendar', 'تقويم النشر المتقاطع لمدة 30 يوماً') }}</h2>
+ <ul class="records">
+ {% for row in board.calendar %}
+  <li><div><b>{{ row.date }}</b> <span class="pill">{{ row.platform }}</span> <span class="pill">{{ row.format }}</span></div>
+  <p dir="auto">{{ row.title }}</p>
+  <p class="small" dir="auto">{{ row.caption_en }}<br>{{ row.caption_ar }}<br>{{ row.hashtags|join(' ') }}</p>
+  <p class="small"><bdi>{{ row.scheduled_at }}</bdi> · {{ row.status }}</p></li>
+ {% endfor %}
+ </ul>
+</section>
+{% endif %}
+{% endblock %}

@@ -73,3 +73,27 @@ POST /api/v1/intelligence/buttons
 ```
 
 The analysis endpoint accepts a bounded page snapshot (`url`, `title`, `readyState`, `body`, `controls`) and returns the detected state, confidence and safe recommended actions. The optional configured LLM may enrich classification but cannot submit credentials, click controls or authorize retries after uncertain writes.
+
+## Platform provisioning
+
+```http
+GET  /api/v1/platform-settings
+PUT  /api/v1/platform-settings
+GET  /api/v1/provisioning
+GET  /api/v1/provisioning/{platform}
+POST /api/v1/provisioning/generate
+POST /api/v1/provisioning/{platform}/action
+POST /api/v1/provisioning/{platform}/code
+```
+
+Settings carry the registered Gmail identity, brand, niche, languages, persona,
+timezone, schedule, monetization goal, AI provider/model and enabled platforms.
+Passwords, API keys and dates of birth are rejected; `ai.secret_ref` names an
+environment variable only. Actions are `transition`, `mark_existing`,
+`record_identity`, `confirm_human`, `retry`, `task`, and the browser-assisted
+runner actions `run_start`, `run_advance`, `run_pause`, `run_confirm` and
+`run_retry` (with `driver: manual|extension`). Provisioning reads include the
+latest run, its steps and current checkpoint. The `code` endpoint requires
+`{"confirm": true}` and returns a recent Gmail verification code from the
+platform's official sender domains once; it is never stored or logged. See
+[Platform provisioning](PLATFORM_PROVISIONING.md).

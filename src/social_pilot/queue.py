@@ -35,6 +35,50 @@ CREATE TABLE IF NOT EXISTS intelligence_events (
     detail TEXT NOT NULL,
     created TEXT DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS provisioning_accounts (
+    platform TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'not_started',
+    handle TEXT NOT NULL DEFAULT '', profile_url TEXT NOT NULL DEFAULT '',
+    existing_account INTEGER NOT NULL DEFAULT 0,
+    blocker_code TEXT NOT NULL DEFAULT '', blocker_detail TEXT NOT NULL DEFAULT '',
+    attempt_count INTEGER NOT NULL DEFAULT 0, next_retry_at TEXT,
+    generated_json TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS provisioning_tasks (
+    id INTEGER PRIMARY KEY, platform TEXT NOT NULL, task_key TEXT NOT NULL,
+    title_en TEXT NOT NULL, title_ar TEXT NOT NULL, mode TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending', sort INTEGER NOT NULL DEFAULT 0,
+    done_at TEXT, UNIQUE(platform, task_key)
+);
+CREATE TABLE IF NOT EXISTS provisioning_audit (
+    id INTEGER PRIMARY KEY, platform TEXT NOT NULL, event TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '{}', created TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS provisioning_audit_platform ON provisioning_audit(platform, id);
+CREATE TABLE IF NOT EXISTS provisioning_runs (
+    id INTEGER PRIMARY KEY, platform TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'running',
+    driver TEXT NOT NULL DEFAULT 'manual', current_step INTEGER NOT NULL DEFAULT 0,
+    checkpoint TEXT NOT NULL DEFAULT '', instruction_en TEXT NOT NULL DEFAULT '',
+    instruction_ar TEXT NOT NULL DEFAULT '', blocker_code TEXT NOT NULL DEFAULT '',
+    blocker_detail TEXT NOT NULL DEFAULT '', next_retry_at TEXT,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS provisioning_runs_platform ON provisioning_runs(platform, id);
+CREATE TABLE IF NOT EXISTS provisioning_run_steps (
+    id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL REFERENCES provisioning_runs(id),
+    sort INTEGER NOT NULL, step_key TEXT NOT NULL, kind TEXT NOT NULL,
+    title_en TEXT NOT NULL, title_ar TEXT NOT NULL, instruction_en TEXT NOT NULL DEFAULT '',
+    instruction_ar TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending',
+    detail TEXT NOT NULL DEFAULT '{}', created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(run_id, sort)
+);
+CREATE TABLE IF NOT EXISTS content_calendar (
+    id INTEGER PRIMARY KEY, day_offset INTEGER NOT NULL, date TEXT NOT NULL,
+    platform TEXT NOT NULL, format TEXT NOT NULL, pillar TEXT NOT NULL,
+    title TEXT NOT NULL, caption_en TEXT NOT NULL, caption_ar TEXT NOT NULL,
+    hashtags TEXT NOT NULL DEFAULT '[]', scheduled_at TEXT NOT NULL,
+    timezone TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft'
+);
 """
 
 
@@ -45,6 +89,16 @@ class Queue:
         with self.connect() as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.executescript(SCHEMA)
+            # Dates of birth are never persisted: scrub the legacy web_inputs field.
+            row = db.execute("SELECT value FROM profile WHERE key='web_inputs'").fetchone()
+            if row:
+                try:
+                    inputs = json.loads(row[0])
+                except ValueError:
+                    inputs = None
+                if isinstance(inputs, dict) and inputs.pop("birthdate", None) is not None:
+                    db.execute("UPDATE profile SET value=? WHERE key='web_inputs'",
+                               (json.dumps(inputs, ensure_ascii=False),))
 
     @contextmanager
     def connect(self):

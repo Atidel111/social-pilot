@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Added browser-assisted provisioning runner: per-platform ordered steps
+  (check existing, open official sign-up, prefill non-secret brand fields,
+  owner checkpoints, verify profile, profile setup) persisted in SQLite,
+  manual and Chrome-extension drivers, Gmail verification-code helper
+  (official sender domains only, operator-confirmed, never stored),
+  dashboard/API/CLI run controls, soft-block stop with retry backoff, and
+  EN/AR docs. No CAPTCHA bypass or unattended sign-up.
+
+- Added settings-driven platform provisioning for YouTube, Facebook Pages, Instagram, Threads,
+  TikTok, Pinterest, X, Mastodon and Bluesky: operator settings, AI/deterministic profile and
+  30-day calendar generation, capability matrix, resumable state machine with retry backoff,
+  existing-account/no-duplicate guard, development checklists, dashboard board, REST API and
+  `social-pilot provision` CLI. Account creation stays guided with owner-only verification
+  checkpoints; passwords, API keys and dates of birth are never persisted (legacy dashboard
+  birthdate values are scrubbed).
+
 - Replaced Gmail API/OAuth access with direct Gmail IMAP over TLS and SMTP receipts using a locally stored app password; Gmail no longer requires Google Cloud configuration.
 - Added local app-password sign-in, IMAP mailbox search, secure credential storage, and separate YouTube-only OAuth credentials.
 - Added opt-in Cloudflare WARP connection and health monitoring for app runtime, with fail-closed startup and no IP rotation.

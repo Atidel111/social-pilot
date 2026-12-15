@@ -163,3 +163,33 @@ verifies that the active browser session or configured API credential matches th
 pinned target. Removing an account does not retarget an already queued job; a job
 whose registry target was removed waits unless that target is still pinned by the
 operator configuration.
+
+## Platform provisioning
+
+`provisioning.py` adds operator settings (validated, secret-free; AI keys are
+environment-variable references and dates of birth are rejected), a capability
+matrix for YouTube, Facebook Pages, Instagram, Threads, TikTok, Pinterest, X,
+Mastodon and Bluesky, and SQLite tables `provisioning_accounts`,
+`provisioning_tasks`, `provisioning_audit` and `content_calendar`. Each platform
+moves through `not_started -> checking_existing ->
+needs_human_verification/creating -> profile_setup -> ready`, with `blocked` /
+`failed` carrying the exact blocker and exponential retry backoff. Existing
+accounts are recorded once and a second different handle is refused. Profile
+generation uses the configured OpenAI-compatible LLM client with local
+validation/clipping and a deterministic offline fallback; handle availability
+is never claimed without checking the platform. Account creation remains
+guided: the owner completes password, CAPTCHA, code, phone, identity, tax and
+payment checkpoints on official platform pages. No CAPTCHA bypass, fake
+engagement or automated sign-up is implemented.
+
+`provisioning_runner.py` adds the browser-assisted runner: ordered steps
+(check existing, open official sign-up, prefill non-secret fields, owner
+checkpoints, verify profile, profile setup) persisted in
+`provisioning_runs`/`provisioning_run_steps`, a driver protocol with a
+`ManualDriver` and an `ExtensionDriver` over the existing Chrome-extension
+CDP bridge (visible tab, non-secret prefill only, page-state detection for
+existing/CAPTCHA/soft-block, tab left open for the owner), and a Gmail
+verification-code helper restricted to recent mail from official sender
+domains, operator-confirmed and transient. Soft blocks stop the run with the
+exact message and exponential retry backoff; existing accounts skip creation
+steps and are never duplicated.

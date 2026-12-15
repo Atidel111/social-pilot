@@ -1,6 +1,6 @@
 # Social Pilot
 
-A unified, self-hosted social publishing application for YouTube, Facebook Pages, TikTok, Mastodon and Bluesky.
+A unified, self-hosted social publishing and platform-provisioning application for YouTube, Facebook Pages, Instagram, Threads, TikTok, Pinterest, X, Mastodon and Bluesky.
 
 Social Pilot combines:
 
@@ -14,6 +14,8 @@ Social Pilot combines:
 - Bounded adaptive waits, visible-control discovery and page-state failure analysis
 - Local REST API endpoints for status, jobs, platform configuration and validation
 - Brand, niche, SEO and YouTube channel setup workflows
+- Settings-driven account provisioning board: AI/deterministic profile generation, existing-account
+  guard, human-verification checkpoints, development checklists and a 30-day cross-posting calendar
 
 ## Start
 
@@ -44,6 +46,9 @@ All API routes are local and require the dashboard owner session:
 - `GET /api/v1/gmail/status`, `/labels`, `/messages`, `/messages/{id}`
 - `POST /api/v1/validate`
 - `POST /api/v1/jobs/{id}/dismiss`
+- `GET|PUT /api/v1/platform-settings`
+- `GET /api/v1/provisioning`, `GET /api/v1/provisioning/{platform}`
+- `POST /api/v1/provisioning/generate`, `POST /api/v1/provisioning/{platform}/action`
 
 `POST /api/v1/validate` accepts `{"jobs":[...]}` and performs the same job validation used by the publishing engine.
 
@@ -76,3 +81,28 @@ LLM probe: reachable=no host=api.openai.com model=gpt-4o-mini latency_ms=51 next
 ## License
 
 MIT. The publishing engine and Chrome integration remain attributed to the upstream MIT project.
+
+## Platform provisioning
+
+Open **Provisioning** in the dashboard (or run `social-pilot provision list`)
+to save operator settings — registered Gmail, brand, niche, languages, fixed
+persona, timezone, schedule, monetization goal, AI provider/model and enabled
+platforms — then generate per-platform handles, bios, artwork prompts,
+development checklists and a 30-day cross-posting calendar. Existing accounts
+are recorded and reused; a second, different handle for the same platform is
+refused. Blocked sign-ups keep their exact blocker and retry after backoff.
+
+Account creation is browser-assisted and automatic around owner checkpoints:
+`social-pilot provision run-start <platform> --driver extension` opens the
+official sign-up page in your Chrome (via the Social Publish extension),
+prefills the non-secret brand fields, pauses only while you enter the
+password / solve CAPTCHA / enter the code / phone / identity steps, can fetch
+the emailed code from the registered Gmail after your confirmation (official
+sender domains only, shown once, never stored), then verifies the profile and
+moves to profile setup. A `manual` driver does the same flow without browser
+control. Gmail alone still cannot unattended-create accounts — platforms
+block that — and soft-blocked sign-ups stop with scheduled retry backoff. Passwords,
+API keys and dates of birth are never stored in settings or SQLite; AI keys stay
+in environment variables and settings keep only the variable name. See
+[Platform provisioning](docs/PLATFORM_PROVISIONING.md) and the
+[Arabic guide](docs/PLATFORM_PROVISIONING.ar.md).
