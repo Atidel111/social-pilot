@@ -83,6 +83,32 @@ CREATE TABLE IF NOT EXISTS content_calendar (
     hashtags TEXT NOT NULL DEFAULT '[]', scheduled_at TEXT NOT NULL,
     timezone TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'draft'
 );
+CREATE TABLE IF NOT EXISTS trend_signals (
+    id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, topic TEXT NOT NULL,
+    source TEXT NOT NULL, pillar TEXT NOT NULL, keywords TEXT NOT NULL DEFAULT '[]',
+    momentum REAL NOT NULL, relevance REAL NOT NULL, competition REAL NOT NULL,
+    score REAL NOT NULL, observed_at TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS trend_signals_score ON trend_signals(score DESC);
+CREATE TABLE IF NOT EXISTS performance_events (
+    id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, platform TEXT NOT NULL,
+    pillar TEXT NOT NULL, format TEXT NOT NULL, hour INTEGER NOT NULL,
+    views REAL NOT NULL DEFAULT 0, engagements REAL NOT NULL DEFAULT 0,
+    watch_minutes REAL NOT NULL DEFAULT 0, followers_gained REAL NOT NULL DEFAULT 0,
+    ctr REAL NOT NULL DEFAULT 0, retention REAL NOT NULL DEFAULT 0,
+    reward REAL NOT NULL, published_at TEXT NOT NULL,
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS content_queue (
+    id INTEGER PRIMARY KEY, fingerprint TEXT NOT NULL UNIQUE, platform TEXT NOT NULL,
+    format TEXT NOT NULL, pillar TEXT NOT NULL, topic TEXT NOT NULL, title TEXT NOT NULL,
+    caption_en TEXT NOT NULL, caption_ar TEXT NOT NULL,
+    hashtags TEXT NOT NULL DEFAULT '[]', scheduled_at TEXT NOT NULL,
+    timezone TEXT NOT NULL, score REAL NOT NULL, status TEXT NOT NULL DEFAULT 'draft',
+    created_at TEXT DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS content_queue_due ON content_queue(status, scheduled_at);
 """
 
 

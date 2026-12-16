@@ -17,6 +17,9 @@ Social Pilot combines:
 - Settings-driven account provisioning board for 28 platforms: AI/deterministic profile generation,
   existing-account guard, human-verification checkpoints, development checklists, search/filter/grouping,
   bulk run start, secret-free export/import and a 30-day cross-posting calendar
+- Growth engine: trend scoring, analytics feedback weights (platform/pillar/format/hour)
+  and a staggered EN/AR cross-post draft queue (`social-pilot growth ...`, see
+  [docs/GROWTH_ENGINE.md](docs/GROWTH_ENGINE.md))
 
 ## Start
 

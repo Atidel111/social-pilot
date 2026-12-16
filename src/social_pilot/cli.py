@@ -21,6 +21,7 @@ from .config import Settings
 from .doctor import run_doctor
 from .gmail_imap import GmailSource
 from .gmail_imap import authorize as authorize_gmail
+from .growth_engine import GrowthEngine, GrowthError
 from .mastodon import MastodonPublisher
 from .niche import NicheAnswers, choose_niche, proposal_dict
 from .onboarding import load_niche, onboard, rebuild_brand_kit, save_niche
@@ -163,6 +164,22 @@ def main(argv: list[str] | None = None) -> int:
     seo_cmd.add_argument("--keywords", default="", help="Extra comma-separated keywords (primary first)")
     seo_cmd.add_argument("--apply", type=int, metavar="JOB_ID",
                          help="Fill empty title/tags and replace the caption on this queued job")
+    growth_cmd = subs.add_parser(
+        "growth", help="Trend scoring, analytics feedback and cross-post queue")
+    growth_subs = growth_cmd.add_subparsers(required=True, dest="growth_command")
+    for name in ("ingest-trends", "ingest-analytics"):
+        cmd = growth_subs.add_parser(name, help=f"{name} from a JSON list file")
+        cmd.add_argument("path")
+    plan_cmd = growth_subs.add_parser("plan", help="Plan a staggered draft content queue")
+    plan_cmd.add_argument("--brand", required=True)
+    plan_cmd.add_argument("--platforms", required=True, help="Comma-separated platforms")
+    plan_cmd.add_argument("--pillars", required=True, help="Comma-separated pillars")
+    plan_cmd.add_argument("--timezone", default="Africa/Tunis")
+    plan_cmd.add_argument("--days", type=int, default=7)
+    plan_cmd.add_argument("--per-day", type=int, default=3)
+    growth_subs.add_parser("queue", help="Show draft content queue as JSON")
+    growth_subs.add_parser("due", help="Show due draft items as JSON")
+    growth_subs.add_parser("weights", help="Show learned analytics weights as JSON")
     provision_cmd = subs.add_parser(
         "provision", help="Settings-driven account provisioning board (guided, human checkpoints)")
     provision_subs = provision_cmd.add_subparsers(required=True, dest="provision_command")
@@ -506,6 +523,32 @@ def main(argv: list[str] | None = None) -> int:
                               + (f" blocker={account['blocker_detail']}" if account["blocker_detail"] else ""))
             except (ProvisioningError, ValueError, OSError) as exc:
                 parser.error(str(exc))
+            return 0
+        if args.command == "growth":
+            engine = GrowthEngine(q)
+            try:
+                if args.growth_command in {"ingest-trends", "ingest-analytics"}:
+                    with open(args.path, encoding="utf-8") as source:
+                        rows = json.load(source)
+                    if isinstance(rows, dict):
+                        rows = rows.get("rows", [])
+                    result = (engine.ingest_trends(rows) if args.growth_command == "ingest-trends"
+                              else engine.ingest_analytics(rows))
+                elif args.growth_command == "plan":
+                    result = engine.plan_queue(
+                        brand=args.brand,
+                        platforms=[p.strip() for p in args.platforms.split(",") if p.strip()],
+                        pillars=[p.strip() for p in args.pillars.split(",") if p.strip()],
+                        timezone_name=args.timezone, days=args.days, per_day=args.per_day)
+                elif args.growth_command == "queue":
+                    result = engine.queue()
+                elif args.growth_command == "due":
+                    result = engine.due()
+                else:
+                    result = engine.weights()
+            except (GrowthError, ValueError, OSError) as exc:
+                parser.error(str(exc))
+            print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
             return 0
         if args.command == "seo":
             platforms = [p.strip() for p in args.platforms.split(",") if p.strip()]
