@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Added growth engine (`social-pilot growth ingest-trends|ingest-analytics|plan|queue|due|weights`):
+  trend-signal scoring (momentum/relevance/freshness/competition, idempotent
+  import, secret fields rejected), analytics feedback with log-scaled reward
+  and small-sample shrinkage learning platform/pillar/format/hour weights, and
+  a staggered EN/AR cross-post draft queue mixing top trends with evergreen
+  pillars at the best learned hour. Draft-only: existing publishing gates still
+  decide what goes live. No scraping, CAPTCHA bypass or fake engagement.
+
 - Added one-click automation driven by the entered Gmail + settings:
   onboarding wizard (single settings/vault entry, goal presets
   video/community/monetization/all, readiness checklist without secret
